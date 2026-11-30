@@ -174,7 +174,7 @@ if (( $+commands[rg] )); then
 fi
 
 # Claude
-export CLAUDE_CONFIG_DIR=$XDG_CONFIG_HOME/claude
+export CLAUDE_CONFIG_DIR=${CLAUDE_CONFIG_DIR:-$XDG_CONFIG_HOME/claude}
 
 # Local config
 # --------------------------------------------------------------------------
