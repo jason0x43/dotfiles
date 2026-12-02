@@ -47,6 +47,40 @@ export function hassUrl(): string {
 	return settings.hass_url ?? "https://homeassistant.local";
 }
 
-export function hassToken(): string | undefined {
-	return settings.hassToken ?? settings.hass_token;
+// The Home Assistant token lives in the keychain. A token still in
+// settings.json is copied there on first use, after which it can be removed
+// from the file.
+const KEYCHAIN_SERVICE = "hammerspoon2";
+const KEYCHAIN_ACCOUNT = "hass_token";
+
+let tokenPromise: Promise<string | undefined> | null = null;
+
+async function loadHassToken(): Promise<string | undefined> {
+	try {
+		const stored = await hs.keychain.get(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+		if (stored) {
+			return stored;
+		}
+	} catch (err) {
+		logger.e(`Couldn't read the Home Assistant token from the keychain: ${err}`);
+	}
+
+	const fromFile = settings.hassToken ?? settings.hass_token;
+	if (fromFile) {
+		try {
+			hs.keychain.set(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, fromFile);
+			logger.i(
+				"Copied the Home Assistant token to the keychain; it can be removed from settings.json",
+			);
+		} catch (err) {
+			logger.e(`Couldn't store the Home Assistant token in the keychain: ${err}`);
+		}
+	}
+	return fromFile;
+}
+
+/** The Home Assistant token, from the keychain (or settings.json as a fallback). */
+export function hassToken(): Promise<string | undefined> {
+	tokenPromise ??= loadHassToken();
+	return tokenPromise;
 }

@@ -180,8 +180,8 @@ function issueTitle(issue: JiraStatusIssue): string {
 	return issue.key;
 }
 
-function buildMenu(): Record<string, unknown>[] {
-	const items: Record<string, unknown>[] = state.issues.map((issue) => {
+function buildMenu(): HSMenuItem[] {
+	const items: HSMenuItem[] = state.issues.map((issue) => {
 		const reason = issue.lastRelevantReason;
 		const icon = reasonIcons[reason];
 		const tooltip = reasonTooltips[reason];

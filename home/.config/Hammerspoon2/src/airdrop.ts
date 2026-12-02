@@ -19,7 +19,7 @@ const WINDOW_SECONDS = 5;
 const pending = new Set<string>();
 // Time of the most recent AirDrop arrival
 let lastAirDropAt = 0;
-let recentWindows: { element: HSAXElement; at: number }[] = [];
+let recentWindows: { window: HSWindow; at: number }[] = [];
 // The focused window of the most recently deactivated non-Finder app, used to
 // restore focus after AirDrop's Finder window steals it
 let previousWindow: HSWindow | null = null;
@@ -88,18 +88,6 @@ function uniquePath(dir: string, name: string): string {
 	}
 }
 
-/** Close a Finder window, given its accessibility element. */
-function closeFinderWindow(element: HSAXElement): boolean {
-	const finder = hs.application.matchingBundleID(FINDER);
-	const win = finder?.allWindows.find((w) => w.axElement().isEqualToElement(element));
-	if (win) {
-		return win.close();
-	}
-
-	const closeButton = element.attributeValue("AXCloseButton") as HSAXElement | null;
-	return closeButton?.performAction("AXPress") ?? false;
-}
-
 /** Close Downloads Finder windows that opened near the last AirDrop arrival. */
 function closeAirDropWindows(): void {
 	const time = now();
@@ -108,9 +96,9 @@ function closeAirDropWindows(): void {
 
 	for (const entry of recentWindows) {
 		if (Math.abs(entry.at - lastAirDropAt) <= WINDOW_SECONDS) {
-			if (entry.element.title === "Downloads") {
+			if (entry.window.title === "Downloads") {
 				logger.i("Closing AirDrop Downloads window");
-				closed = closeFinderWindow(entry.element) || closed;
+				closed = entry.window.close() || closed;
 			}
 		} else if (time - entry.at <= WINDOW_SECONDS) {
 			remaining.push(entry);
@@ -159,26 +147,14 @@ function onDownloadsChanged(paths: string[]): void {
 	}
 }
 
-function onFinderWindowCreated(_notification: string, element: HSAXElement): void {
-	// Finder may not have set the title yet, so record every new window and
-	// check the title when deciding whether to close it
-	recentWindows.push({ element, at: now() });
-	hs.timer.doAfter(0.5, closeAirDropWindows);
-}
-
-const WINDOW_CREATED = hs.ax.notificationTypes.windowCreated ?? "AXWindowCreated";
-
-function watchFinder(app: HSApplication): void {
-	const element = app.axElement();
-	if (!element) {
-		logger.w("Couldn't get Finder's accessibility element");
+function onFinderWindowCreated(window: HSWindow | null): void {
+	if (!window) {
 		return;
 	}
-	try {
-		hs.ax.on(element, WINDOW_CREATED, onFinderWindowCreated);
-	} catch (err) {
-		logger.e(`Couldn't watch Finder windows: ${err}`);
-	}
+	// Finder may not have set the title yet, so record every new window and
+	// check the title when deciding whether to close it
+	recentWindows.push({ window, at: now() });
+	hs.timer.doAfter(0.5, closeAirDropWindows);
 }
 
 export const watcher = hs.fs
@@ -186,9 +162,12 @@ export const watcher = hs.fs
 	.setCallback(onDownloadsChanged)
 	.start();
 
-const finder = hs.application.matchingBundleID(FINDER);
-if (finder) {
-	watchFinder(finder);
+// Finder's windows. The filter follows Finder across relaunches by itself.
+export const finderWindows = hs.windowfilter.create(FINDER);
+if (finderWindows) {
+	finderWindows.on("windowCreated", onFinderWindowCreated);
+} else {
+	logger.e("Couldn't create a Finder window filter");
 }
 
 hs.application.on("didDeactivate", (app) => {
@@ -202,12 +181,5 @@ hs.application.on("didDeactivate", (app) => {
 		previousApp = app;
 		previousWindow = win;
 		logger.d(`Remembered ${app.bundleID} window: ${win.title}`);
-	}
-});
-
-// Re-attach the Finder watcher if Finder is relaunched
-hs.application.on("didLaunch", (app) => {
-	if (app?.bundleID === FINDER) {
-		watchFinder(app);
 	}
 });

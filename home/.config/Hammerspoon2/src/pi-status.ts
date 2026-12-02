@@ -117,12 +117,12 @@ async function focusKittyWindow(pid: number): Promise<void> {
 	hs.application.matchingName("kitty")?.activate();
 }
 
-function buildMenu(statuses: PiSession[]): Record<string, unknown>[] {
+function buildMenu(statuses: PiSession[]): HSMenuItem[] {
 	if (statuses.length === 0) {
 		return [{ title: "No pi sessions", disabled: true }];
 	}
 
-	const items: Record<string, unknown>[] = [];
+	const items: HSMenuItem[] = [];
 	for (const status of statuses) {
 		const busyMark = status.busy ? "●" : "○";
 		items.push({

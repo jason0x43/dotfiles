@@ -12,17 +12,16 @@ const STEP_SECONDS = 0.07;
 /** Highlight the mouse pointer position with a shrinking red circle. */
 export function mouseHighlight(): void {
 	const mouse = hs.mouse.absolutePosition();
-	const primary = hs.screen.primary();
-	if (mouse.x === undefined || mouse.y === undefined || !primary) {
+	if (mouse.x === undefined || mouse.y === undefined) {
 		return;
 	}
 
-	// Canvas windows use unflipped coordinates (y = 0 at the bottom of the
-	// primary screen), while the mouse position is flipped (y = 0 at the top).
+	// Canvas windows and the mouse position share coordinates (y = 0 at the
+	// top of the primary screen), as of Hammerspoon 2 1.0.0-beta.3.
 	const box = CIRCLES[0].size + STROKE_WIDTH;
 	const canvas = hs.canvas.create({
 		x: mouse.x - box / 2,
-		y: primary.fullFrame.h - mouse.y - box / 2,
+		y: mouse.y - box / 2,
 		w: box,
 		h: box,
 	});

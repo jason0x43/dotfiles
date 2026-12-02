@@ -4,7 +4,7 @@
 
 import { hassToken, hassUrl } from "./settings";
 import { createLogger } from "./log";
-import { formatTime, isRecord, loadIcon } from "./util";
+import { formatTime, isRecord, loadIcon, onShutdown } from "./util";
 
 const logger = createLogger("battery-status");
 
@@ -220,15 +220,18 @@ function handleStateChangedEvent(payload: Record<string, unknown>): void {
 	removeSensor(data.entity_id);
 }
 
-export function connectWebsocket(): void {
+export async function connectWebsocket(): Promise<void> {
+	// Get the token before checking the socket, so that nothing is awaited
+	// between that check and opening a new socket
+	const token = await hassToken();
+
 	const current = state.websocket;
 	if (current && (current.readyState === WS_CONNECTING || current.readyState === WS_OPEN)) {
 		return;
 	}
 
-	const token = hassToken();
 	if (!token) {
-		state.lastError = "Missing Home Assistant token setting (hassToken or hass_token)";
+		state.lastError = "Missing Home Assistant token (keychain or settings.json)";
 		refreshMenuIcon();
 		return;
 	}
@@ -326,9 +329,9 @@ export async function refresh(): Promise<void> {
 		return;
 	}
 
-	const token = hassToken();
+	const token = await hassToken();
 	if (!token) {
-		state.lastError = "Missing Home Assistant token setting (hassToken or hass_token)";
+		state.lastError = "Missing Home Assistant token (keychain or settings.json)";
 		state.sensors = [];
 		refreshMenuIcon();
 		return;
@@ -365,8 +368,8 @@ export async function refresh(): Promise<void> {
 	}
 }
 
-function buildMenu(): Record<string, unknown>[] {
-	const items: Record<string, unknown>[] = [
+function buildMenu(): HSMenuItem[] {
+	const items: HSMenuItem[] = [
 		{ title: "Home Assistant Battery Status", disabled: true },
 		{ title: "Refresh now", fn: () => refresh() },
 		{ title: "-" },
@@ -412,6 +415,16 @@ menu.setMenu(buildMenu);
 
 refresh();
 connectWebsocket();
+
+// Close the websocket before a reload, rather than leaving it to be garbage
+// collected while the new config opens another
+onShutdown(() => {
+	clearReconnectTimer();
+	const socket = state.websocket;
+	// Clear it first so the close callback doesn't schedule a reconnect
+	state.websocket = null;
+	socket?.close();
+});
 
 export const timer = hs.timer.doEvery(FALLBACK_REFRESH_INTERVAL_SECONDS, () => {
 	refresh();

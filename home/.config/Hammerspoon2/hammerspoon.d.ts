@@ -48,7 +48,7 @@ declare class HSColor {
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
      * @returns An object with `red`, `green`, `blue` and `alpha` properties, each between 0.0 and 1.0, matching the arguments of `HSColor.rgb()`
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {red: number, green: number, blue: number, alpha: number};
 
 }
 
@@ -240,6 +240,17 @@ declare class HSImage {
     static fromURL(url: string): Promise<HSImage>;
 
     /**
+     * Decode an image from encoded bytes in memory, without going through the disk.
+     *
+     * This is the counterpart to `toUint8Array()`, accepting a `Uint8Array`, any other typed
+     * array, or an `ArrayBuffer` holding PNG, JPEG, TIFF, GIF, BMP, HEIC, or any other format
+     * supported by `NSImage`.
+     * @param bytes The encoded image bytes
+     * @returns An HSImage object, or null if the input isn't a typed array/ArrayBuffer or couldn't be decoded as an image
+     */
+    static fromUint8Array(bytes: Uint8Array | ArrayBuffer): HSImage | null;
+
+    /**
      * Create a copy of the image
      * @returns A new HSImage copy
      */
@@ -247,17 +258,41 @@ declare class HSImage {
 
     /**
      * Create a cropped copy of the image
-     * @param rect HSRect defining the crop area (x, y, w, h)
+     *
+     * The crop area is measured from the top left corner of the image, like the frames of screens and windows,
+     * so a screen snapshot can be cropped to a window's frame (after subtracting the screen's origin).
+     * @param rect HSRect defining the crop area (x, y, w, h), with `y` measured down from the top of the image
      * @returns A new cropped HSImage, or null if the rect falls outside the image bounds
      */
     croppedCopy(rect: HSRect): HSImage | null;
 
     /**
-     * Save the image to a file
+     * Save the image to a file. The file is written atomically, so anything reading it sees
+     * either the previous contents or the complete new image, never a partial write.
      * @param path Destination file path (extension determines format: png, jpg, tiff, bmp, gif)
      * @returns true if saved successfully, false otherwise
      */
     saveToFile(path: string): boolean;
+
+    /**
+     * Encode the image and return it as a base64 `data:` URL, without writing anything to disk.
+     *
+     * This is useful for handing an image to anything that accepts data URLs, such as web views or
+     * JSON messages sent to other programs.
+     * @param type The image format, case-insensitive: `"png"` (the default), `"jpeg"`/`"jpg"`, `"tiff"`/`"tif"`, `"bmp"` or `"gif"`
+     * @returns A string such as `"data:image/png;base64,iVBOR..."`, or null if the format is unknown or the image couldn't be encoded
+     */
+    toDataURL(type?: string | null): string | null;
+
+    /**
+     * Encode the image and return its bytes as a `Uint8Array`, without writing anything to disk.
+     *
+     * The bytes are the same as `saveToFile()` would write for that format, so they can be sent over
+     * a socket, used as an HTTP body, stored in a database, and so on.
+     * @param type The image format, case-insensitive: `"png"` (the default), `"jpeg"`/`"jpg"`, `"tiff"`/`"tif"`, `"bmp"` or `"gif"`
+     * @returns The encoded image bytes, or null if the format is unknown or the image couldn't be encoded
+     */
+    toUint8Array(type?: string | null): Uint8Array | null;
 
     /**
      * Replace this image's content.
@@ -378,7 +413,7 @@ declare class HSPoint {
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
      * @returns An object with `x` and `y` properties
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {x: number, y: number};
 
     /**
      * A coordinate for the x-axis position of this point
@@ -501,7 +536,7 @@ declare class HSRect {
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
      * @returns An object with `x`, `y`, `w` and `h` properties
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {x: number, y: number, w: number, h: number};
 
     /**
      * An x-axis coordinate for the top-left point of the rectangle
@@ -578,7 +613,7 @@ declare class HSSize {
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
      * @returns An object with `w` and `h` properties
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {w: number, h: number};
 
     /**
      * The width of the rectangle
@@ -783,30 +818,39 @@ declare namespace hs {
     function clearConsole(): void;
 
     /**
+     * Check for a newer version of Hammerspoon 2, the same as choosing "Check for Updates…" from its
+     * menu. If there is one, a window offers to install it. This is useful when Hammerspoon 2 is
+     * hidden from both the Dock and the menu bar, so that menu can't be reached.
+     * @returns true if the check started, false if it couldn't start, e.g. because a check is already in progress
+     */
+    function checkForUpdates(): boolean;
+
+    /**
      * Get the messages currently in the Hammerspoon Console, oldest first. This is the same history
      * the Console window shows, so it's limited by the "Console history length" setting (which
      * applies to each level separately), and `hs.clearConsole()` empties it.
-     *
-     * Each message is an object with:
-     *  - `sequence`: a number that's higher for each newer message. Pass the last one you've seen
-     *    as `since` to get only the messages logged after it
-     *  - `date`: a `Date` for when the message was logged
-     *  - `level`: `"garbage"`, `"debug"`, `"info"`, `"warning"`, `"error"` or `"javascript"`
-     *    (for `console.log()` and friends)
-     *  - `message`: the message's text
-     *
-     * Options (all optional):
-     *  - `minimumLevel`: only get messages at this level or above, e.g. `"warning"` for warnings
-     *    and errors (and `"javascript"` messages, which count as the highest level). Defaults to
-     *    every level
-     *  - `search`: only get messages that contain this text, ignoring case
-     *  - `since`: only get messages whose `sequence` is higher than this
      * @remarks Messages reach the Console asynchronously, so one logged moments ago, including
      * @param options Which messages to get
      * @returns The matching messages, oldest first
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function consoleHistory(options?: {minimumLevel?: "garbage" | "debug" | "info" | "warning" | "error" | "javascript", search?: string, since?: number}): {sequence: number, date: Date, level: "garbage" | "debug" | "info" | "warning" | "error" | "javascript", message: string}[];
+    function consoleHistory(options?: {
+        /** Only get messages at this level or above, e.g. `"warning"` for warnings and errors (and `"javascript"` messages, which count as the highest level). Defaults to every level */
+        minimumLevel?: "garbage" | "debug" | "info" | "warning" | "error" | "javascript";
+        /** Only get messages that contain this text, ignoring case */
+        search?: string;
+        /** Only get messages whose `sequence` is higher than this */
+        since?: number;
+    } | null): {
+        /** A number that's higher for each newer message. Pass the last one you've seen as `since` to get only the messages logged after it */
+        sequence: number;
+        /** When the message was logged */
+        date: Date;
+        /** The message's level, where `"javascript"` is for `console.log()` and friends */
+        level: "garbage" | "debug" | "info" | "warning" | "error" | "javascript";
+        /** The message's text */
+        message: string;
+    }[];
 
     /**
      * Called when Hammerspoon 2 is launched again while it's already
@@ -828,109 +872,154 @@ declare namespace hs {
      */
     let onOpenFile: ((path: string) => void) | null;
 
+    /**
+     * Called just before your config is torn down,
+     * or null to remove it. `reason` is `"reload"` when your config is being reloaded (including
+     * by relaunching Hammerspoon 2, if Settings → Advanced → "Relaunch on reload" is on), or
+     * `"quit"` when Hammerspoon 2 is quitting. Use it to undo anything that would outlast your
+     * config, such as a system setting you changed, or to save state.
+     *
+     * It's called before anything is shut down, so every module still works, and before the
+     * `shutdown()` of any Spoons you've loaded (see the Spoons guide). It must finish its work
+     * before it returns: your config is torn down straight afterwards, so timers, Promises and
+     * callbacks it starts never complete. An exception it throws is logged, and doesn't stop
+     * the teardown. Calling `hs.reload()` from it does nothing.
+     *
+     * This replaces Hammerspoon 1's `hs.shutdownCallback`.
+     */
+    let onShutdown: ((reason: "reload" | "quit") => void) | null;
+
+    /**
+     * How long, in seconds, an Accessibility request waits for an application to
+     * answer before giving up, or 0 for the macOS default (about 6 seconds). This affects
+     * everything that uses Accessibility, e.g. `hs.window`, `hs.application`, `hs.ax` and
+     * `hs.windowfilter`.
+     *
+     * A shorter timeout keeps Hammerspoon 2 responsive when an application is hung or slow,
+     * but a request to a busy application may then fail when it would have succeeded.
+     *
+     * Code that asks many applications for things at once, such as `hs.window.allWindows()` and
+     * `hs.windowfilter`, always waits at most 0.25 seconds, so one hung application can't stall
+     * it. A shorter timeout set here applies to it too.
+     *
+     * This goes back to 0 when your config is reloaded, so set it in your config.
+     */
+    let accessibilityTimeout: number;
+
 }
 
 /**
  * Module for accessing information about the Hammerspoon application itself
  */
-declare namespace hs.appinfo {
+interface HSAppinfoModule {
+    /**
+     * Whether this Hammerspoon 2 is at least a given version, so code that relies on a change
+     * made in a particular release can check for it.
+     *
+     * Versions are compared as Semantic Versioning orders them, not as strings: `1.0.0-beta.9`
+     * comes before `1.0.0-beta.10`, which comes before `1.0.0-rc.1` and then `1.0.0`. One to three
+     * numbers may be given, and missing ones count as zero, so `"1.2"` is the same as `"1.2.0"`.
+     * A copy of Hammerspoon 2 built from source has the version of the last release before it.
+     * @param version A version such as `"1.0.0"` or `"1.0.0-beta.4"`
+     * @returns true if this Hammerspoon 2's version (`hs.appinfo.version`) is the same as or newer than `version`
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    versionAtLeast(version: string): boolean;
+
     /**
      * The application's internal name (e.g., "Hammerspoon 2")
      */
-    const appName: string;
+    readonly appName: string;
 
     /**
      * The application's display name shown to users
      */
-    const displayName: string;
+    readonly displayName: string;
 
     /**
      * The application's version string (e.g., "2.0.0")
      */
-    const version: string;
+    readonly version: string;
 
     /**
      * The application's build number
      */
-    const build: string;
+    readonly build: string;
 
     /**
      * The minimum macOS version required to run this application
      */
-    const minimumOSVersion: string;
+    readonly minimumOSVersion: string;
 
     /**
      * The copyright notice for this application
      */
-    const copyrightNotice: string;
+    readonly copyrightNotice: string;
 
     /**
      * The application's bundle identifier (e.g., "com.hammerspoon.Hammerspoon-2")
      */
-    const bundleIdentifier: string;
+    readonly bundleIdentifier: string;
 
     /**
      * The filesystem path to the application bundle
      */
-    const bundlePath: string;
+    readonly bundlePath: string;
 
     /**
      * The filesystem path to the application's resource directory
      */
-    const resourcePath: string;
+    readonly resourcePath: string;
 
     /**
      * The filesystem path to the main Hammerspoon 2 configuration file
      */
-    const configPath: string;
+    readonly configPath: string;
 
     /**
      * The filesystem path to the directory Hammerspoon 2 loaded its config from
      */
-    const configDir: string;
+    readonly configDir: string;
 
     /**
      * The user-assigned name of this Mac, as shown in System Settings > Sharing
      */
-    const machineName: string;
+    readonly machineName: string;
 
     /**
      * Hammerspoon 2's Process Identifier (PID)
      */
-    const pid: number;
+    readonly pid: number;
 
     /**
      * The command-line arguments Hammerspoon 2 was launched with
      */
-    const arguments: string[];
+    readonly arguments: string[];
 
     /**
      * The environment variables Hammerspoon 2 was launched with
      */
-    const environment: Record<string, string>;
+    readonly environment: Record<string, string>;
 
     /**
      * The version of macOS Hammerspoon 2 is currently running on (e.g., "Version 26.5.2 (Build 25F84)")
      */
-    const osVersion: string;
+    readonly osVersion: string;
 
     /**
      * The version of macOS Hammerspoon 2 is currently running on, broken into its numeric components
      *
      * Keys: `major`, `minor`, `patch`.
      */
-    const osVersionParts: Record<string, number>;
+    readonly osVersionParts: Record<string, number>;
 
+}
+
+declare namespace hs {
     /**
-     * The number of logical CPU cores available on this Mac
+     * Module for accessing information about the Hammerspoon application itself
      */
-    const cpuCount: number;
-
-    /**
-     * The amount of physical RAM installed on this Mac, in gigabytes
-     */
-    const ramAmount: number;
-
+    const appinfo: HSAppinfoModule;
 }
 
 /**
@@ -939,13 +1028,18 @@ declare namespace hs.appinfo {
 declare namespace hs.application {
     /**
      * Fetch all running applications
+     *
+     * Hammerspoon 2's own helper processes (such as the one `hs.osascript` uses) are left out,
+     * since they aren't applications you can interact with and don't answer Accessibility requests.
      * @returns An array of all currently running applications
      */
     function runningApplications(): HSApplication[];
 
     /**
      * Fetch the first running application that matches a name
-     * @param name The applicaiton name to search for
+     *
+     * Like `runningApplications()`, this never matches Hammerspoon 2's own helper processes.
+     * @param name The application name to search for
      * @returns The first matching application, or nil if none matched
      */
     function matchingName(name: string): HSApplication | null;
@@ -1092,23 +1186,33 @@ declare class HSApplication {
     /**
      * Get the full menu structure of this application
      * @remarks This traverses the accessibility hierarchy and may be slow for apps with large menus.
-     * @returns An array of top-level menu objects, each with title and items keys, or null if unavailable
+     * @returns The application's menu bar menus, or null if unavailable
      */
-    getMenuItems(): Record<string, any>[] | null;
+    getMenuItems(): HSApplicationMenu[] | null;
 
     /**
      * Find a menu item by searching all menus for a matching title (case-insensitive)
      * @param name The menu item title to search for
-     * @returns An object with title and enabled keys, or null if not found
+     * @returns The menu item, or null if not found
      */
-    findMenuItemByName(name: string): Record<string, any> | null;
+    findMenuItemByName(name: string): {
+        /** The item's title */
+        title: string;
+        /** Whether the item can be chosen */
+        enabled: boolean;
+    } | null;
 
     /**
      * Find a menu item by following a hierarchical path of titles
      * @param path An array of menu titles forming a path from the top-level menu to the item, e.g. ["Edit", "Select All"]
-     * @returns An object with title and enabled keys, or null if not found
+     * @returns The menu item, or null if not found
      */
-    findMenuItemByPath(path: string[]): Record<string, any> | null;
+    findMenuItemByPath(path: string[]): {
+        /** The item's title */
+        title: string;
+        /** Whether the item can be chosen */
+        enabled: boolean;
+    } | null;
 
     /**
      * Click a menu item found by searching all menus for a matching title (case-insensitive)
@@ -1142,9 +1246,26 @@ declare class HSApplication {
      * Returns a plain object describing this application, for JSON serialisation
      *
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-     * @returns An object with the application's `pid`, `bundleID`, `name`, `bundlePath`, `kind`, `isRunning`, `isActive` and `isHidden`. Values that can't be read are `null`
+     * @returns An object describing the application
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {
+        /** The POSIX process identifier */
+        pid: number;
+        /** The bundle identifier */
+        bundleID: string | null;
+        /** The application's name */
+        name: string | null;
+        /** The path to the application's bundle */
+        bundlePath: string | null;
+        /** The kind of application, as for `kind` */
+        kind: "standard" | "accessory" | "background" | "unknown";
+        /** Whether the application is still running */
+        isRunning: boolean;
+        /** Whether the application is frontmost */
+        isActive: boolean;
+        /** Whether the application is hidden */
+        isHidden: boolean;
+    };
 
     /**
      * POSIX Process Identifier
@@ -1207,6 +1328,30 @@ declare class HSApplication {
      */
     readonly kind: string;
 
+}
+
+/**
+ * One of an application's menu bar menus
+ */
+interface HSApplicationMenu {
+    /** The menu's title, e.g. `"File"` */
+    title: string;
+    /** The items in the menu. Absent if the menu couldn't be read */
+    items?: HSApplicationMenuItem[];
+}
+
+/**
+ * An item in one of an application's menus
+ */
+interface HSApplicationMenuItem {
+    /** The item's title, or `"-"` for a separator */
+    title: string;
+    /** Whether the item can be chosen. Absent for a separator */
+    enabled?: boolean;
+    /** `true` if the item is a separator line */
+    isSeparator?: boolean;
+    /** The items in the item's submenu, if it has one */
+    items?: HSApplicationMenuItem[];
 }
 
 /**
@@ -1349,27 +1494,47 @@ declare namespace hs.audiodevice {
 declare class HSAudioDevice {
     /**
      * The current output data source as `{ id, name }`, or `null` if unavailable.
-     * @returns A dictionary containing the id and name of the current output data source
+     * @returns The current output data source, or null if unavailable
      */
-    currentOutputDataSource(): Record<string, any> | null;
+    currentOutputDataSource(): {
+        /** The data source's ID, for `setCurrentOutputDataSource()` */
+        id: number;
+        /** The data source's name */
+        name: string;
+    } | null;
 
     /**
      * The current input data source as `{ id, name }`, or `null` if unavailable.
-     * @returns A dictionary containing the id and name of the current input data source
+     * @returns The current input data source, or null if unavailable
      */
-    currentInputDataSource(): Record<string, any> | null;
+    currentInputDataSource(): {
+        /** The data source's ID, for `setCurrentInputDataSource()` */
+        id: number;
+        /** The data source's name */
+        name: string;
+    } | null;
 
     /**
      * All available output data sources as an array of `{ id, name }` objects.
-     * @returns A dictionary containing the ids and names of all available output data sources
+     * @returns The available output data sources
      */
-    outputDataSources(): Record<string, any>[];
+    outputDataSources(): {
+        /** The data source's ID, for `setCurrentOutputDataSource()` */
+        id: number;
+        /** The data source's name */
+        name: string;
+    }[];
 
     /**
      * All available input data sources as an array of `{ id, name }` objects.
-     * @returns A dictionary containing the ids and names of all available input data sources
+     * @returns The available input data sources
      */
-    inputDataSources(): Record<string, any>[];
+    inputDataSources(): {
+        /** The data source's ID, for `setCurrentInputDataSource()` */
+        id: number;
+        /** The data source's name */
+        name: string;
+    }[];
 
     /**
      * Select an output data source by its numeric ID.
@@ -1452,9 +1617,9 @@ declare class HSAudioDevice {
      * Returns a plain object describing this device, for JSON serialisation
      *
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-     * @returns An object with the device's `id`, `name`, `uid`, `isInput`, `isOutput`, `transportType`, `isInUse`, `jackConnected`, `inputChannels`, `outputChannels`, `volume`, `muted`, `balance`, `inputVolume`, `inputMuted` and `sampleRate`. Values the device doesn't support are `null`
+     * @returns An object describing the device, with the values of its properties of the same names. Values the device doesn't support are `null`
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {id: number, name: string, uid: string, isInput: boolean, isOutput: boolean, transportType: string, isInUse: boolean, jackConnected: boolean, inputChannels: number, outputChannels: number, volume: number | null, muted: boolean, balance: number | null, inputVolume: number | null, inputMuted: boolean, sampleRate: number | null};
 
     /**
      * The CoreAudio object ID of this device.
@@ -1620,7 +1785,7 @@ declare namespace hs.ax {
 
     /**
      * Register a listener for AX events on a specific element
-     * @remarks When `notification` is an array, registration is all-or-nothing: if any one of them fails, none are left registered. Listeners are removed automatically when the watched element is destroyed, or when its application quits, so there is no need to call `off` in either case (doing so is harmless). A listener registered for `uIElementDestroyed` is still called for the element's destruction before it is removed.
+     * @remarks If a watcher can't be started, the `Error` says why, and when the Accessibility API reported an error its `code` property is that error's name: e.g. `"kAXErrorAPIDisabled"` (the application has turned the Accessibility API off, as Firefox in kiosk mode does, so retrying won't help), `"kAXErrorNotificationUnsupported"` (the element doesn't send that notification) or `"kAXErrorCannotComplete"` (the application didn't respond, e.g. because it is still starting up). When `notification` is an array, registration is all-or-nothing: if any one of them fails, none are left registered. Listeners are removed automatically when the watched element is destroyed, or when its application quits, so there is no need to call `off` in either case (doing so is harmless). A listener registered for `uIElementDestroyed` is still called for the element's destruction before it is removed.
      * @param element An HSAXElement to watch. Passing an application's element causes matching notifications to bubble up from anywhere in that application's hierarchy (e.g. AXWindowCreated for any window in the app, not just one); passing a specific descendant element scopes the notification to just that element
      * @param notification An event name, or an array of event names, to watch for with the same listener
      * @param listener A function called with the notification name and the accessibility element it applies to
@@ -1640,6 +1805,7 @@ declare namespace hs.ax {
 
     /**
      * Register a listener that fires at most once for AX events on a specific element
+     * @remarks A failure to start the watcher throws an `Error` with a `code`, as for `on`.
      * @param element An HSAXElement to watch - see `on` for the application-vs-descendant bubbling behavior
      * @param notification An event name, or an array of event names, to watch for with the same listener
      * @param listener Called once (per registered notification name), then automatically removed
@@ -1713,8 +1879,13 @@ declare class HSAXElement {
 
     /**
      * Get the value of a specific attribute
+     *
+     * Accessibility values are converted to JavaScript values: elements become `HSAXElement`s, points
+     * `HSPoint`s, sizes `HSSize`s, rectangles `HSRect`s and ranges (e.g. `AXSelectedTextRange`)
+     * `{location, length}` objects (see `HSAXRange`). Strings, numbers, booleans, arrays and
+     * dictionaries are converted as you'd expect.
      * @param attribute The attribute name to fetch the value for
-     * @returns The requested value, or nil if none was found
+     * @returns The requested value, or `null` if none was found
      */
     attributeValue(attribute: string): any | null;
 
@@ -1732,8 +1903,12 @@ declare class HSAXElement {
      * | `AXFrame` | an `HSRect` |
      * | `AXFocused`, `AXMain`, `AXMinimized`, `AXHidden`, `AXFrontmost`, `AXFullScreen`, `AXSelected`, `AXExpanded`, `AXDisclosing`, `AXEnhancedUserInterface` | a boolean |
      * | `AXSelectedText` | a string |
+     * | `AXSelectedTextRange` | a range, e.g. `{location: 0, length: 5}` (see `HSAXRange`) |
+     * | `AXSelectedTextRanges` | a non-empty array of ranges |
      *
      * Plain objects such as `{x: 1, y: 2}` are not accepted for geometry attributes; use `new HSPoint(1, 2)`.
+     * Ranges, however, are plain `{location, length}` objects, and any such object is sent to the
+     * Accessibility API as a range, whichever attribute it's for.
      *
      * If the Accessibility API refuses the change, this throws an `Error` whose message says why, and whose
      * `code` property is the Accessibility error's name, e.g. `"kAXErrorAttributeUnsupported"` (the element
@@ -1753,6 +1928,53 @@ declare class HSAXElement {
      * @returns True if the attribute is settable, otherwise False
      */
     isAttributeSettable(attribute: string): boolean;
+
+    /**
+     * Get the names of the parameterized attributes the element supports
+     *
+     * Parameterized attributes are attributes whose value depends on a parameter you give, e.g. the
+     * text in a given range of a text field (`AXStringForRange`). Get their values with
+     * `parameterizedAttributeValue()`.
+     * @returns An array of parameterized attribute names
+     */
+    parameterizedAttributeNames(): string[];
+
+    /**
+     * Get the value of a parameterized attribute
+     *
+     * Parameterized attributes answer a question about part of an element, mostly about its text. The
+     * parameter must be of the type the attribute expects; for the well-known attributes below it is
+     * checked first, and a parameter of the wrong type throws an error naming the expected type.
+     *
+     * | Attribute | Parameter | Value |
+     * |---|---|---|
+     * | `AXStringForRange` | a range (see `HSAXRange`) | the text in that range |
+     * | `AXAttributedStringForRange` | a range | the text in that range, without its styling |
+     * | `AXBoundsForRange` | a range | an `HSRect`: where that text is on screen |
+     * | `AXLineForIndex` | a character index | the number of the line holding that character |
+     * | `AXRangeForLine` | a line number | the range of that line's characters |
+     * | `AXRangeForIndex` | a character index | the range of the composed character at that index |
+     * | `AXStyleRangeForIndex` | a character index | the range of text styled like the character at that index |
+     * | `AXRangeForPosition` | an `HSPoint` on screen | the range of the character at that point |
+     * | `AXCellForColumnAndRow` | an array `[column, row]` | the `HSAXElement` for that table cell |
+     * | `AXLayoutPointForScreenPoint`, `AXScreenPointForLayoutPoint` | an `HSPoint` | an `HSPoint` |
+     * | `AXLayoutSizeForScreenSize`, `AXScreenSizeForLayoutSize` | an `HSSize` | an `HSSize` |
+     *
+     * Values are converted to JavaScript as for `attributeValue()`. Use `parameterizedAttributeNames()` to
+     * see which attributes an element supports. Web browsers mostly use their own text-marker attributes
+     * instead, which are not supported.
+     *
+     * If the Accessibility API refuses the request, this throws an `Error` whose message says why, and whose
+     * `code` property is the Accessibility error's name, e.g. `"kAXErrorIllegalArgument"` (the parameter isn't
+     * valid, such as a range beyond the end of the text) or `"kAXErrorCannotComplete"` (the application didn't
+     * respond). An attribute the element doesn't support is not an error: it returns `null`. A parameter of the
+     * wrong type for one of the attributes above throws an `Error` with no `code`.
+     * @param attribute The parameterized attribute name
+     * @param parameter The parameter to pass
+     * @returns The attribute's value, or `null` if it has none, or the element doesn't support the attribute
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    parameterizedAttributeValue(attribute: string, parameter: HSAXRange | number | number[] | HSPoint | HSSize | HSAXElement): any | null;
 
     /**
      * Get all available action names
@@ -1844,6 +2066,16 @@ declare class HSAXElement {
 }
 
 /**
+ * A range of characters in an element's text, e.g. its selection (`AXSelectedTextRange`). Ranges count UTF-16 code units, like JavaScript string indexes
+ */
+interface HSAXRange {
+    /** The index of the first character in the range */
+    location: number;
+    /** The number of characters in the range */
+    length: number;
+}
+
+/**
  * Inspect, connect to and scan for Bluetooth devices, and watch them connect and disconnect.
  *
  * The module offers two kinds of object, because macOS identifies them in two different ways:
@@ -1910,10 +2142,17 @@ declare namespace hs.bluetooth {
      * Scans for BLE peripherals nearby. Only one scan can run at a time.
      *
      * Each peripheral found is also delivered to `'discovered'` listeners (see `on()`) as soon as it's seen.
-     * @param options An object with any of:
+     * @param options How to scan
      * @returns A Promise resolving to the peripherals found when the scan ends, or when `stopScan()` is called. Rejects if a scan is already running, the options are invalid, or Bluetooth is unavailable
      */
-    function scan(options?: Record<string, any> | null): Promise<HSBluetoothPeripheral[]>;
+    function scan(options?: {
+        /** How long to scan for, counted from when Bluetooth is ready (e.g. after the permission prompt is answered). Defaults to `10` */
+        seconds?: number;
+        /** Only report peripherals advertising one of these service UUIDs */
+        services?: string[];
+        /** Deliver every advertisement to `'discovered'` listeners, not just the first from each peripheral, e.g. to follow signal strength. Defaults to `false` */
+        allowDuplicates?: boolean;
+    } | null): Promise<HSBluetoothPeripheral[]>;
 
     /**
      * Ends a scan started by `scan()` early. Its Promise resolves with the peripherals found so far.
@@ -1924,10 +2163,13 @@ declare namespace hs.bluetooth {
      * Searches for discoverable classic Bluetooth devices nearby, such as headphones in pairing mode. Only one search can run at a time.
      *
      * This interrupts the audio of connected Bluetooth headphones while it runs.
-     * @param options An object with `seconds` (number, default `10`, at most `255`): how long to search for
+     * @param options How to search
      * @returns A Promise resolving to the devices found when the search ends, or when `stopInquiry()` is called. Rejects if a search is already running, the options are invalid, or the search fails
      */
-    function inquiry(options?: Record<string, any> | null): Promise<HSBluetoothDevice[]>;
+    function inquiry(options?: {
+        /** How long to search for, from 1 to 255. Defaults to `10` */
+        seconds?: number;
+    } | null): Promise<HSBluetoothDevice[]>;
 
     /**
      * Ends a search started by `inquiry()` early. Its Promise resolves with the devices found so far.
@@ -2054,9 +2296,9 @@ declare class HSBluetoothDevice {
      * Returns a plain object describing this device, for JSON serialisation
      *
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-     * @returns An object with the device's `name`, `address`, `isPaired`, `isConnected`, `rssi`, `batteryLevel`, `batteryLevels`, `majorClass` and `minorClass`
+     * @returns An object describing the device, with the values of its properties of the same names
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {name: string | null, address: string, isPaired: boolean, isConnected: boolean, rssi: number | null, batteryLevel: number | null, batteryLevels: HSBluetoothBatteryLevels | null, majorClass: number, minorClass: number};
 
     /**
      * The type name for JavaScript introspection. Always `"HSBluetoothDevice"`.
@@ -2132,10 +2374,8 @@ declare class HSBluetoothDevice {
 
     /**
      * The individual battery levels of a device with several batteries, such as earbuds and their case, or `null` if it has only one (or none is known).
-     *
-     * The object has any of `left`, `right` and `case`, each a percentage.
      */
-    readonly batteryLevels: Record<string, number> | null;
+    readonly batteryLevels: HSBluetoothBatteryLevels | null;
 
 }
 
@@ -2265,9 +2505,9 @@ declare class HSBluetoothPeripheral {
      * Returns a plain object describing this peripheral, for JSON serialisation
      *
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-     * @returns An object with the peripheral's `identifier`, `name`, `isConnected`, `rssi`, `lastSeen` and `batteryLevel`
+     * @returns An object describing the peripheral, with the values of its properties of the same names
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {identifier: string, name: string | null, isConnected: boolean, rssi: number | null, lastSeen: number | null, batteryLevel: number | null};
 
     /**
      * The type name for JavaScript introspection. Always `"HSBluetoothPeripheral"`.
@@ -2301,16 +2541,44 @@ declare class HSBluetoothPeripheral {
 
     /**
      * The peripheral's last advertisement, if a scan has seen one, otherwise `null`.
-     *
-     * The object has `localName` (string or `null`), `isConnectable` (boolean or `null`), `txPower` (number or `null`), `serviceUUIDs` (string[]), `manufacturerData` (Uint8Array or `null`) and `serviceData` (an object mapping service UUIDs to Uint8Array).
      */
-    readonly advertisement: Record<string, any> | null;
+    readonly advertisement: HSBluetoothAdvertisement | null;
 
     /**
      * The battery level last read by `readBatteryLevel()`, as a percentage, or `null` if it hasn't been read.
      */
     readonly batteryLevel: number | null;
 
+}
+
+/**
+ * The battery levels of a device with several batteries, each a percentage. Only the ones the device reports are present
+ */
+interface HSBluetoothBatteryLevels {
+    /** The left earbud's battery */
+    left?: number;
+    /** The right earbud's battery */
+    right?: number;
+    /** The case's battery */
+    case?: number;
+}
+
+/**
+ * What a Bluetooth LE peripheral advertised
+ */
+interface HSBluetoothAdvertisement {
+    /** The name it advertised */
+    localName: string | null;
+    /** Whether it accepts connections */
+    isConnectable: boolean | null;
+    /** Its transmit power level, in dBm */
+    txPower: number | null;
+    /** The UUIDs of the services it advertised */
+    serviceUUIDs: string[];
+    /** Its manufacturer-specific data */
+    manufacturerData: Uint8Array | null;
+    /** Its service data, keyed by service UUID */
+    serviceData: Record<string, Uint8Array>;
 }
 
 /**
@@ -2408,10 +2676,10 @@ declare namespace hs.bonjour {
      * Internally searches for `_services._dns-sd._udp.` services, collects
      * results for up to `timeout` seconds (or until the browser signals no more
      * results), then resolves.
-     * @param timeout maximum seconds to wait (pass `0` to use the default 5 s)
+     * @param timeout maximum seconds to wait (omit or pass `0` to use the default 5 s)
      * @returns a Promise resolving to an array of service-type strings such as `"_http._tcp."`
      */
-    function networkServices(timeout: number): Promise<string[]>;
+    function networkServices(timeout?: number): Promise<string[]>;
 
     /**
      * A frozen object mapping short service-type names to their mDNS strings.
@@ -2561,9 +2829,9 @@ declare class HSBonjourService {
      * Returns a plain object describing this service, for JSON serialisation
      *
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-     * @returns An object with the service's `name`, `type`, `domain`, `hostname`, `port`, `addresses`, `txtRecord` and `includesPeerToPeer`. `hostname` and `txtRecord` are `null` until the service has been resolved
+     * @returns An object with the values of the service's properties of the same names. `hostname` and `txtRecord` are `null` until the service has been resolved
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {name: string, type: string, domain: string, hostname: string | null, port: number, addresses: string[], txtRecord: Record<string, string> | null, includesPeerToPeer: boolean};
 
     /**
      * A unique identifier assigned to this service object.
@@ -2808,20 +3076,16 @@ declare class HSCamera {
  * builder for app-like interfaces -- reach for `hs.canvas` when you need absolute
  * positioning, clipped/composited shapes, or direct window-level/Spaces control.
  *
- * ## Coordinate systems -- read this before positioning elements
+ * ## Coordinates
  *
- * A canvas's **window position** (`create({x, y, w, h})`, and any later `x`/`y` you
- * compare it against, e.g. from `hs.screen`) uses unflipped AppKit screen coordinates:
- * `y = 0` is the *bottom* of the screen, and `y` increases upward. This matches
- * `hs.ui.window`.
+ * A canvas's **window position** (`create({x, y, w, h})`, `frame()`, `setFrame()`,
+ * `topLeft()`) uses the same screen coordinates as `hs.screen`, `hs.window` and
+ * `hs.ui.window`: `y = 0` is the *top* of the primary screen, and `y` increases downward.
+ * You can pass a window's or screen's `frame` straight to `create()` or `setFrame()`.
  *
- * But **element content** positioned *inside* a canvas -- every `frame`, `center`, and
- * `coordinates` value you pass to `appendElements()` and friends -- is drawn top-down:
- * `y = 0` is the *top* of the canvas, and `y` increases downward. These two coordinate
- * senses are independent of each other and easy to conflate, especially when a script
- * computes an element's position from the same screen geometry it used for the
- * window's own placement. If a shape appears vertically mirrored from where you
- * expect, this mismatch is the first thing to check.
+ * **Element content** positioned *inside* a canvas -- every `frame`, `center`, and
+ * `coordinates` value you pass to `appendElements()` and friends -- is relative to the
+ * canvas: `{x: 0, y: 0}` is the canvas's top-left corner, and `y` increases downward.
  *
  * ## Example: a rounded screen corner overlay
  * ```javascript
@@ -2846,10 +3110,49 @@ declare namespace hs.canvas {
      * JavaScriptCore-exported method name (it collides with the JS `new` operator
      * keyword at the bridging layer), and this codebase's conventions additionally
      * forbid method names starting with `new`/`alloc`/`copy` (an ARC/ObjC hazard).
-     * @param rect A `{x, y, w, h}` dictionary describing the canvas window's frame
+     * @param rect The canvas window's frame: an HSRect (e.g. a window's or screen's `frame`) or a `{x, y, w, h}` dictionary, with `y = 0` at the top of the primary screen
      * @returns A new HSCanvas, not yet shown
      */
-    function create(rect: object): HSCanvas;
+    function create(rect: HSRect | {x: number, y: number, w: number, h: number}): HSCanvas;
+
+    /**
+     * Animate changes to one or more canvases
+     *
+     * Calls `changes` straight away, and animates every change it makes to a canvas from
+     * its current value to the new one, over `options.duration` seconds. The changes can be
+     * to any number of elements, on any number of canvases, and all animate together.
+     *
+     * Inside `changes`, these animate:
+     * - element attributes set with `setElementAttribute()`, `assignElement()` (each attribute
+     *   that differs), `rotateElement()`, `rotateElementAroundPoint()` and
+     *   `setElementTransformation()`: `frame`, `center`, `radius`, `coordinates` (with the same
+     *   number of points), `rotation`, `rotationPoint`, `transformation`, `strokeWidth`,
+     *   `startAngle`, `endAngle`, `roundedRectRadii`, `textSize`, `imageAlpha`, `canvasAlpha`,
+     *   `fillColor`, `strokeColor`, `textColor`, `fillGradientColors` (with the same number of
+     *   colors), `fillGradientAngle` and `fillGradientCenter`
+     * - `setTransformation()` and `clearTransformation()`
+     * - the window, with `setFrame()`, `setTopLeft()`, `setSize()` and `setAlpha()`, while the
+     *   canvas is showing
+     *
+     * Everything else (e.g. `text`, `type`, `action`, or adding and removing elements) changes
+     * immediately, as it does outside `animate()`. A number and a percentage animate between
+     * each other (e.g. a `frame` width of `"100%"` to `50`).
+     *
+     * Getters return the new values as soon as `changes` returns, not the values being drawn
+     * part way through the animation. Mouse tracking follows what's drawn.
+     *
+     * Changing an attribute that's already animating (inside or outside another `animate()`)
+     * replaces that animation, starting from where it had got to on screen. Calls can be
+     * nested: changes inside a nested call use its options.
+     *
+     * If `changes` throws, the error propagates to the caller, and the changes made before
+     * the error still animate.
+     * @param options `{duration, curve}`. `duration` is in seconds (default 0.25; 0 makes the changes without animating them). `curve` is `"linear"`, `"easeIn"`, `"easeOut"`, `"easeInOut"` (the default), or a cubic bezier `[x1, y1, x2, y2]` like CSS's `cubic-bezier()`, with `x1` and `x2` between 0 and 1
+     * @param changes A function that changes canvases
+     * @returns A Promise that resolves once the animation has finished: `true` if every change ran to completion, or `false` if any was interrupted (by another change to the same attribute, its element or attribute being removed, or its canvas being destroyed)
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function animate(options: {duration?: number, curve?: "linear" | "easeIn" | "easeOut" | "easeInOut" | [number, number, number, number]}, changes: () => void): Promise<boolean>;
 
     /**
      * Named window levels, exposed as raw numeric values (not opaque strings) so
@@ -2967,45 +3270,44 @@ declare class HSCanvas {
 
     /**
      * The canvas window's current position and size
-     * @returns A `{x, y, w, h}` dictionary, in the same unflipped AppKit screen coordinates as `create()`
+     * @returns A `{x, y, w, h}` dictionary, in the same screen coordinates as `create()` and `hs.screen` (`y = 0` at the top of the primary screen)
      */
-    frame(): object;
+    frame(): {x: number, y: number, w: number, h: number};
 
     /**
      * Move and/or resize the canvas window
-     * @param rect A `{x, y, w, h}` dictionary. Any keys left out keep their current value
+     * @param rect An HSRect (e.g. a window's or screen's `frame`) or a `{x, y, w, h}` dictionary, in the same screen coordinates as `hs.screen` and `hs.window`. Any keys left out of a dictionary keep their current value
      * @returns Self for chaining
      */
-    setFrame(rect: object): HSCanvas;
+    setFrame(rect: HSRect | {x?: number, y?: number, w?: number, h?: number}): HSCanvas;
 
     /**
      * The canvas window's current top-left corner
      *
-     * "Top-left" here means the same unflipped AppKit sense `create()`/`frame()` use:
-     * the point at the window's highest `y` (its screen-visual top), not `y = 0`.
+     * This is the same point as `frame()`'s `x`/`y`.
      * @returns An `{x, y}` dictionary
      */
-    topLeft(): object;
+    topLeft(): {x: number, y: number};
 
     /**
      * Move the canvas window without changing its size
-     * @param point An `{x, y}` dictionary giving the new top-left corner. Any keys left out keep their current value
+     * @param point An HSPoint or an `{x, y}` dictionary giving the new top-left corner. Any keys left out of a dictionary keep their current value
      * @returns Self for chaining
      */
-    setTopLeft(point: object): HSCanvas;
+    setTopLeft(point: HSPoint | {x?: number, y?: number}): HSCanvas;
 
     /**
      * The canvas window's current size
      * @returns A `{w, h}` dictionary
      */
-    size(): object;
+    size(): {w: number, h: number};
 
     /**
      * Resize the canvas window without moving its top-left corner
      * @param dimensions A `{w, h}` dictionary. Any keys left out keep their current value
      * @returns Self for chaining
      */
-    setSize(dimensions: object): HSCanvas;
+    setSize(dimensions: {w?: number, h?: number}): HSCanvas;
 
     /**
      * Set the window level by name
@@ -3058,6 +3360,10 @@ declare class HSCanvas {
 
     /**
      * Set whether clicking the canvas activates the Hammerspoon app
+     *
+     * A canvas that isn't click-activating is also the only kind that can appear over another
+     * application's fullscreen window while Hammerspoon shows a Dock icon. Without a Dock icon,
+     * any canvas can, as long as its `behavior()` lets it join that Space (e.g. `canJoinAllSpaces`).
      * @param flag Pass `false` to prevent clicks on the canvas from bringing the app forward
      * @returns Self for chaining
      */
@@ -3076,33 +3382,31 @@ declare class HSCanvas {
     /**
      * Append one or more elements to the end of the canvas
      *
-     * Element `frame`/`center`/`coordinates` values are y-down (`y = 0` at the top of
-     * the canvas) -- a different sense from the canvas *window's* own `x`/`y` position,
-     * which is unflipped AppKit screen coordinates. See `hs.canvas`'s module-level docs
-     * for the full explanation.
-     * @param elements Array of element dictionaries (each needs at least a `type`)
+     * Element `frame`/`center`/`coordinates` values are relative to the canvas itself:
+     * `{x: 0, y: 0}` is the canvas's top-left corner, and `y` increases downward.
+     * @param elements The elements to add
      * @returns Self for chaining
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    appendElements(elements: object[]): HSCanvas;
+    appendElements(elements: HSCanvasElement[]): HSCanvas;
 
     /**
      * Insert an element at a specific index
-     * @param element The element dictionary to insert
+     * @param element The element to insert
      * @param index The index to insert at (clamped to the valid range)
      * @returns Self for chaining
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    insertElement(element: Record<string, any>, index: number): HSCanvas;
+    insertElement(element: HSCanvasElement, index: number): HSCanvas;
 
     /**
      * Replace the element at an index, or append if the index equals the current element count
-     * @param element The replacement element dictionary
+     * @param element The replacement element
      * @param index The index to replace
      * @returns Self for chaining
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    assignElement(element: Record<string, any>, index: number): HSCanvas;
+    assignElement(element: HSCanvasElement, index: number): HSCanvas;
 
     /**
      * Remove the element at a specific index
@@ -3123,7 +3427,7 @@ declare class HSCanvas {
      * @returns Self for chaining
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    replaceElements(elements: object[]): HSCanvas;
+    replaceElements(elements: HSCanvasElement[]): HSCanvas;
 
     /**
      * The number of elements on the canvas
@@ -3133,9 +3437,9 @@ declare class HSCanvas {
 
     /**
      * All elements currently on the canvas
-     * @returns Array of element dictionaries
+     * @returns The canvas's elements
      */
-    canvasElements(): object[];
+    canvasElements(): HSCanvasElement[];
 
     /**
      * The attribute keys present on an element
@@ -3179,7 +3483,7 @@ declare class HSCanvas {
      * @param index The element index
      * @returns A `{x, y, w, h}` dictionary
      */
-    elementBounds(index: number): object;
+    elementBounds(index: number): {x: number, y: number, w: number, h: number};
 
     /**
      * The smallest size that can fully render a string of text, using the font attributes
@@ -3200,7 +3504,7 @@ declare class HSCanvas {
      * @param text The string to measure -- it doesn't need to match the element's own `text`. Omitted when `source` is the string
      * @returns A `{w, h}` dictionary, or `{}` (with a warning logged) if `index` is out of bounds or the arguments are invalid
      */
-    minimumTextSize(source: number | {textFont?: string, textSize?: number, textWeight?: string, textDesign?: string, textItalic?: boolean} | string, text?: string): object;
+    minimumTextSize(source: number | {textFont?: string, textSize?: number, textWeight?: string, textDesign?: string, textItalic?: boolean} | string, text?: string): {w: number, h: number} | {};
 
     /**
      * Set the callback fired for tracked mouse events
@@ -3224,8 +3528,8 @@ declare class HSCanvas {
      * @param up Track mouse-up events
      * @param enterExit Track mouse enter/exit events
      * @param move Track mouse-move events
-     * @param rightDown Track right mouse-down events (defaults to `false`). Every call sets
-     * @param rightUp Track right mouse-up events (defaults to `false`). Every call sets all
+     * @param rightDown Track right mouse-down events (defaults to `false`). Every call sets all six flags, so omitting this turns right mouse-down tracking off
+     * @param rightUp Track right mouse-up events (defaults to `false`). Every call sets all six flags, so omitting this turns right mouse-up tracking off
      * @returns Self for chaining
      */
     canvasMouseEvents(down: boolean, up: boolean, enterExit: boolean, move: boolean, rightDown?: boolean, rightUp?: boolean): HSCanvas;
@@ -3245,7 +3549,7 @@ declare class HSCanvas {
      * @param point A `{x, y}` dictionary giving the pivot point
      * @returns Self for chaining
      */
-    rotateElementAroundPoint(index: number, angle: number, point: object): HSCanvas;
+    rotateElementAroundPoint(index: number, angle: number, point: {x?: number | string, y?: number | string}): HSCanvas;
 
     /**
      * Apply a raw 2D affine transformation matrix to a single element
@@ -3253,14 +3557,14 @@ declare class HSCanvas {
      * @param matrix A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
      * @returns Self for chaining
      */
-    setElementTransformation(index: number, matrix: object): HSCanvas;
+    setElementTransformation(index: number, matrix: {m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number}): HSCanvas;
 
     /**
      * Apply a raw 2D affine transformation matrix to the whole canvas
      * @param matrix A `{m11, m12, m21, m22, tX, tY}` matrix dictionary
      * @returns Self for chaining
      */
-    setTransformation(matrix: object): HSCanvas;
+    setTransformation(matrix: {m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number}): HSCanvas;
 
     /**
      * Remove the whole-canvas transformation set by `setTransformation()`
@@ -3288,7 +3592,10 @@ declare class HSCanvas {
 
     /**
      * Set the accessibility subrole reported for this canvas's window
-     * @param subrole The accessibility subrole string
+     *
+     * By default a canvas reports AppKit's subrole for it with `.Hammerspoon` appended (e.g.
+     * `AXUnknown.Hammerspoon`), so window managers don't treat it as an ordinary window.
+     * @param subrole The accessibility subrole string, or `""` to go back to the default
      * @returns Self for chaining
      */
     setAccessibilitySubrole(subrole: string): HSCanvas;
@@ -3301,6 +3608,126 @@ declare class HSCanvas {
      */
     draggingCallback(callback: (paths: string[]) => void): HSCanvas;
 
+}
+
+/**
+ * One element drawn on a canvas. Only `type` is required; see the canvas guide for what each attribute does and which element types read it. Positions and sizes are numbers of points, or percentage strings such as `"50%"` of the canvas's size
+ */
+interface HSCanvasElement {
+    /** The kind of element */
+    type: "rectangle" | "circle" | "oval" | "arc" | "ellipticalArc" | "segments" | "points" | "text" | "image" | "canvas" | "resetClip";
+    /** How the element's shape is drawn. Defaults to `"strokeAndFill"` */
+    action?: "fill" | "stroke" | "strokeAndFill" | "build" | "clip" | "skip";
+    /** A blend mode for this element only, one of the names in `hs.canvas.compositeTypes` */
+    compositeRule?: string;
+    /** Your own value for the element, passed back to mouse callbacks */
+    id?: any;
+    /** Report left mouse button presses on the element to the mouse callback */
+    trackMouseDown?: boolean;
+    /** Report left mouse button releases on the element to the mouse callback */
+    trackMouseUp?: boolean;
+    /** Report right mouse button presses on the element to the mouse callback */
+    trackRightMouseDown?: boolean;
+    /** Report right mouse button releases on the element to the mouse callback */
+    trackRightMouseUp?: boolean;
+    /** Report the mouse entering and leaving the element to the mouse callback */
+    trackMouseEnterExit?: boolean;
+    /** Report the mouse moving over the element to the mouse callback */
+    trackMouseMove?: boolean;
+    /** Degrees to rotate the element by, about `rotationPoint` */
+    rotation?: number;
+    /** The point to rotate about. Defaults to the centre of the element's bounds */
+    rotationPoint?: {x?: number | string, y?: number | string};
+    /** An affine transformation matrix, used instead of `rotation`. Missing entries are the identity matrix's */
+    transformation?: {m11?: number, m12?: number, m21?: number, m22?: number, tX?: number, tY?: number};
+    /** How overlapping parts of a built-up path are filled. Defaults to `"nonZero"` */
+    windingRule?: "nonZero" | "evenOdd";
+    /** The colour to fill the shape with */
+    fillColor?: string | HSColor | HSCanvasColor;
+    /** The colour to outline the shape with */
+    strokeColor?: string | HSColor | HSCanvasColor;
+    /** The width of the shape's outline */
+    strokeWidth?: number;
+    /** Fill with a gradient instead of `fillColor` */
+    fillGradient?: "linear" | "radial";
+    /** The gradient's colours, at least two, evenly spaced */
+    fillGradientColors?: (string | HSColor | HSCanvasColor)[];
+    /** The angle of a linear gradient, in degrees. Defaults to `0` */
+    fillGradientAngle?: number;
+    /** The centre of a radial gradient. Defaults to the centre of the shape's bounds */
+    fillGradientCenter?: {x?: number | string, y?: number | string};
+    /** The bounds of a `rectangle`, `oval`, `ellipticalArc`, `text`, `image` or `canvas`. Defaults to the whole canvas; a missing `x` or `y` is `0`, and a missing `w` or `h` is the canvas's */
+    frame?: {x?: number | string, y?: number | string, w?: number | string, h?: number | string};
+    /** The corner radius of a `rectangle` */
+    roundedRectRadii?: number | {xRadius?: number, yRadius?: number};
+    /** The centre of a `circle` or `arc`. Defaults to the centre of the canvas */
+    center?: {x?: number | string, y?: number | string};
+    /** The radius of a `circle` or `arc`. Defaults to half the canvas's shorter side */
+    radius?: number | string;
+    /** Reverse the direction of a `circle`'s path, to cut a hole with `build` and `clip` */
+    reversePath?: boolean;
+    /** Where an `arc` or `ellipticalArc` starts, in degrees. Defaults to `0` */
+    startAngle?: number;
+    /** Where an `arc` or `ellipticalArc` ends, in degrees. Defaults to `360` */
+    endAngle?: number;
+    /** Draw an `arc` or `ellipticalArc` clockwise. Defaults to `false` */
+    arcClockwise?: boolean;
+    /** Also draw the lines from an `arc`'s centre to its ends. Defaults to `false` */
+    arcRadii?: boolean;
+    /** The points of a `segments` or `points` element. `c1x`/`c1y`/`c2x`/`c2y` curve a segment into its point */
+    coordinates?: {x?: number | string, y?: number | string, c1x?: number | string, c1y?: number | string, c2x?: number | string, c2y?: number | string}[];
+    /** Join the last point of a `segments` element back to its first. Defaults to `false` */
+    closed?: boolean;
+    /** The text of a `text` element */
+    text?: string;
+    /** The text's font size. Defaults to `27` */
+    textSize?: number;
+    /** The text's colour. Defaults to black */
+    textColor?: string | HSColor | HSCanvasColor;
+    /** The PostScript name of the text's font, e.g. `"Menlo-Bold"` */
+    textFont?: string;
+    /** The text's weight, if `textFont` isn't set */
+    textWeight?: "thin" | "ultraLight" | "light" | "regular" | "medium" | "semibold" | "bold" | "heavy" | "black";
+    /** The design of the system font, if `textFont` isn't set */
+    textDesign?: "monospaced" | "rounded" | "serif";
+    /** Whether the text is italic */
+    textItalic?: boolean;
+    /** How the text is aligned. Defaults to `"natural"` */
+    textAlignment?: "left" | "right" | "center" | "justified" | "natural";
+    /** How text that doesn't fit is wrapped or cut. Defaults to `"wordWrap"` */
+    textLineBreak?: "wordWrap" | "charWrap" | "clip" | "truncateHead" | "truncateMiddle" | "truncateTail";
+    /** The image of an `image` element */
+    image?: HSImage;
+    /** The image's opacity. Defaults to `1` */
+    imageAlpha?: number;
+    /** How the image is scaled to its frame. Defaults to `"scaleProportionally"` */
+    imageScaling?: "none" | "scaleToFit" | "scaleProportionally" | "shrinkToFit";
+    /** Where the image sits in its frame. Defaults to `"center"` */
+    imageAlignment?: "center" | "top" | "bottom" | "left" | "right" | "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+    /** The canvas a `canvas` element draws */
+    canvas?: HSCanvas;
+    /** The nested canvas's opacity. Defaults to `1` */
+    canvasAlpha?: number;
+}
+
+/**
+ * A colour as an object, as `hs.drawing.color` took them in Hammerspoon 1. Components are from `0` to `1`; ones you leave out are `0`, except `alpha`, which is `1`. The first of `list`/`name`, `hex`, `white` and `hue`/`saturation`/`brightness` that's present is used, otherwise `red`/`green`/`blue`
+ */
+interface HSCanvasColor {
+    red?: number;
+    green?: number;
+    blue?: number;
+    alpha?: number;
+    hue?: number;
+    saturation?: number;
+    brightness?: number;
+    white?: number;
+    /** A hex colour, e.g. `"#4A90E2"` */
+    hex?: string;
+    /** The name of a system colour list, e.g. `"Apple"` */
+    list?: string;
+    /** The name of a colour in `list` */
+    name?: string;
 }
 
 /**
@@ -3426,10 +3853,10 @@ declare class HSChooser {
      * - **Array** — the chooser filters it automatically as the user types.
      * - **Function** — called with the current query string on every `refreshChoices()` and
      *   on show. The function is responsible for filtering; the chooser displays all items it returns.
-     * @param choices An array of choice objects, or a function `(query) => [...]`
+     * @param choices An array of choices, or a function `(query) => [...]`
      * @returns Self for chaining
      */
-    setChoices(choices: Array<Record<string, any>> | ((query: string) => Array<Record<string, any>>)): HSChooser;
+    setChoices(choices: HSChooserChoice[] | ((query: string) => HSChooserChoice[])): HSChooser;
 
     /**
      * Re-apply filtering (static choices) or re-invoke the choices function (dynamic).
@@ -3459,15 +3886,15 @@ declare class HSChooser {
      * @param row Zero-based row index, or omit to use the current selection.
      * @returns Self for chaining
      */
-    select(row: number | null): HSChooser;
+    select(row?: number | null): HSChooser;
 
     /**
      * Returns the dict for the highlighted row, or for a specific row by index.
      * Returns `null` if the index is out of range or no choices are set.
      * @param row Zero-based row index, or omit to query the highlighted row.
-     * @returns The row dict (`{ text, subText?, image?, valid, ...extras }`) or `null`.
+     * @returns The row's choice, or `null`.
      */
-    selectedRowContents(row: number | null): Record<string, any> | null;
+    selectedRowContents(row?: number | null): HSChooserChoice | null;
 
     /**
      * Read-only type identifier.
@@ -3508,7 +3935,10 @@ declare class HSChooser {
     selectedRow: number;
 
     /**
-     * Width of the chooser as a fraction of the screen width (default: `0.5` = 50 %).
+     * Width of the chooser as a fraction of the main screen's width (default: `0.5` = 50 %).
+     *
+     * Changing it after the chooser has been shown resizes it about its centre. Setting `frame`
+     * also updates it. Values that aren't finite, or aren't positive, are ignored.
      */
     width: number;
 
@@ -3516,6 +3946,20 @@ declare class HSChooser {
      * Maximum number of rows visible at once without scrolling (default: `10`).
      */
     visibleRows: number;
+
+    /**
+     * The chooser panel's frame on screen, in the same coordinates as `hs.window` and `hs.screen`
+     * (y = 0 at the top of the primary screen, increasing downwards).
+     *
+     * Before the chooser is first shown, this is where it will appear: centred horizontally on the
+     * main screen, a quarter of the way down it. It then stays wherever it was last placed.
+     *
+     * Setting `frame` moves the chooser so its top left corner is at `x`, `y`, and makes it `w`
+     * points wide, updating `width` to match. `h` is ignored, since the chooser's height always
+     * follows its rows (see `visibleRows`). Setting a frame whose values aren't finite, or whose
+     * width isn't positive, does nothing.
+     */
+    frame: HSRect | null;
 
     /**
      * Background color of the chooser panel. When `nil` (the default), the panel uses
@@ -3601,13 +4045,21 @@ declare class HSChooser {
     readonly isVisible: boolean;
 
     /**
+     * The window ID of the chooser panel while it's on screen, or `null` while it's hidden.
+     *
+     * The ID is the same one `hs.window` uses, so it can be passed to any function that takes a
+     * window ID, such as `hs.window.snapshotForID()`.
+     */
+    readonly windowID: number | null;
+
+    /**
      * Called when the user confirms a selection, or null to remove the handler.
      *
      * The argument is the chosen row object (the original dict you passed to `setChoices`,
      * with `text`, `subText`, `image`, `valid`, and any custom fields intact).
      * The argument is `null` when dismissed (Escape).
      */
-    onSelect: ((item: Record<string, any> | null) => void) | null;
+    onSelect: ((item: HSChooserChoice | null) => void) | null;
 
     /**
      * Called on every keystroke with the new query string, or null to remove the handler.
@@ -3628,7 +4080,7 @@ declare class HSChooser {
      * to a different choice: arrow keys, Page Up/Down, Home/End, a click, a new query, new
      * choices, or setting `selectedRow` from JavaScript.
      */
-    onSelectionChange: ((row: number, item: Record<string, any> | null) => void) | null;
+    onSelectionChange: ((row: number, item: HSChooserChoice | null) => void) | null;
 
     /**
      * Called after the panel becomes visible, or null to remove the handler.
@@ -3645,7 +4097,7 @@ declare class HSChooser {
      * The chooser stays open; the argument is the row dict (same shape as `onSelect`).
      * If unset, activating an invalid row is silently ignored.
      */
-    onInvalid: ((item: Record<string, any>) => void) | null;
+    onInvalid: ((item: HSChooserChoice) => void) | null;
 
     /**
      * The right-click menu shown for every row (default: `[]`, no menu).
@@ -3654,9 +4106,18 @@ declare class HSChooser {
      * separator. Any other fields on an entry (e.g. an `id`) are passed back to
      * `onContextMenuSelect` unchanged, so one handler can tell the entries apart.
      *
+     * A menu item can show a keyboard shortcut with a `shortcut` field: a string of modifier symbols
+     * (`⌘` `⇧` `⌥` `⌃`) followed by one key, as the menu shows it (`"⇧⌘C"`, or just `"O"` for no
+     * modifiers), or an object with the modifiers and key spelled out
+     * (`{ mods: ["cmd", "shift"], key: "c" }`). Modifier and key names are the same as for
+     * `hs.hotkey.bind()`.
+     *
+     * **A menu shortcut is not a system-wide hotkey**, nor a shortcut for the chooser: pressing it
+     * chooses the item only while the context menu is open, and does nothing while it's closed.
+     *
      * Rows whose choice has `contextMenu: false` show no menu, e.g. for a "Clear history" row.
      */
-    contextMenu: Array<Record<string, any>>;
+    contextMenu: HSChooserMenuItem[];
 
     /**
      * Called when the user picks an entry from the `contextMenu`, or null to remove the handler.
@@ -3665,7 +4126,88 @@ declare class HSChooser {
      * `menuItem` is the `contextMenu` entry that was picked, with any custom fields intact.
      * The chooser stays open.
      */
-    onContextMenuSelect: ((choice: Record<string, any>, menuItem: Record<string, any>) => void) | null;
+    onContextMenuSelect: ((choice: HSChooserChoice, menuItem: HSChooserMenuItem) => void) | null;
+
+}
+
+/**
+ * A row of a chooser
+ */
+interface HSChooserChoice {
+    /** The row's main text, which the query is matched against */
+    text: string;
+    /** Smaller text shown under `text`, also matched against the query if `searchSubText` is `true` */
+    subText?: string;
+    /** An icon shown at the left of the row */
+    image?: HSImage;
+    /** `false` makes choosing the row call `onInvalid` instead of `onSelect`. Defaults to `true` */
+    valid?: boolean;
+    /** `false` shows no `contextMenu` for the row */
+    contextMenu?: boolean;
+    /** Any other fields, which are passed back to your callbacks unchanged */
+    [key: string]: any;
+}
+
+/**
+ * An entry of a chooser's `contextMenu`
+ */
+interface HSChooserMenuItem {
+    /** The entry's label. Required unless `type` is `"divider"` */
+    title?: string;
+    /** Makes the entry a separator line */
+    type?: "divider";
+    /** A keyboard shortcut shown beside the entry, as for `HSMenuItem`. It only works while the menu is open */
+    shortcut?: string | HSMenuShortcut;
+    /** Any other fields, such as an `id`, which are passed back to `onContextMenuSelect` unchanged */
+    [key: string]: any;
+}
+
+/**
+ * Module for receiving and posting macOS distributed notifications.
+ *
+ * Distributed notifications are broadcast between processes through
+ * `NSDistributedNotificationCenter`. Many applications announce their changes this way: for
+ * example, Music posts `com.apple.Music.playerInfo` whenever its player changes state, with
+ * details such as `Player State`, `Name` and `Artist` in the notification's `userInfo`.
+ *
+ * Notifications are delivered as soon as they're posted, even while Hammerspoon 2 is in the
+ * background.
+ */
+declare namespace hs.distributednotifications {
+    /**
+     * Post a distributed notification, for other applications to receive.
+     *
+     * The notification is delivered immediately, even to applications that are in the
+     * background.
+     * @param name The name of the notification, e.g. `"com.example.myapp.somethingHappened"`
+     * @param object An optional string identifying the sender, which observers receive as the notification's `object`
+     * @param userInfo An optional object of extra information. Its values must be property list types: strings, numbers, booleans, Dates, arrays or objects of those types
+     * @returns true if the notification was posted, false if the name was empty or `userInfo` contained a value that can't be sent
+     */
+    function post(name: string, object?: string | null, userInfo?: Record<string, any> | null): boolean;
+
+    /**
+     * Listen for a distributed notification.
+     * @param name The name of the notification to listen for, e.g. `"com.apple.Music.playerInfo"`
+     * @param listener Called with the notification's sender string (or null) and its userInfo object (empty if it has none) each time the notification is posted
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function on(name: string, listener: (object: string | null, userInfo: Record<string, any>) => void): void;
+
+    /**
+     * Stop listening for a distributed notification.
+     * @param name The notification name originally passed to `on`
+     * @param listener The function originally passed to `on`
+     */
+    function off(name: string, listener: (object: string | null, userInfo: Record<string, any>) => void): void;
+
+    /**
+     * Listen for the next posting of a distributed notification only.
+     * @param name The name of the notification to listen for
+     * @param listener Called once, then automatically removed
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function once(name: string, listener: (object: string | null, userInfo: Record<string, any>) => void): void;
 
 }
 
@@ -3693,20 +4235,15 @@ declare namespace hs.dockicon {
      * populated each time it opens. The function receives one argument: the modifier keys held when the menu
      * opened, in the same form as `hs.eventtap.currentModifiers()`.
      *
-     * Menu item object keys are the same as for `HSMenuBarItem.setMenu()`:
-     * - `title` (string, required): The item label. Use `"-"` for a separator line.
-     * - `fn` (function): Callback invoked when the item is chosen.
-     * - `checked` (boolean): If true, a checkmark is shown next to the item.
-     * - `disabled` (boolean): If true, the item is greyed out and cannot be chosen.
-     * - `tooltip` (string): Tooltip shown when hovering over the item.
-     * - `color` (HSColor or hex string): The colour of the item's title text.
-     * - `icon` (HSImage): Icon shown to the left of the title.
-     * - `menu` (array): Nested array of menu item objects to create a submenu.
+     * The menu items are `HSMenuItem` objects, the same as for `HSMenuBarItem.setMenu()`. Their `shortcut` is
+     * accepted so that the same items can be shared with `HSMenuBarItem.setMenu()`, but **the Dock ignores it**:
+     * it draws the menu itself, shows no shortcuts, and pressing one does nothing. Menu shortcuts are never
+     * system-wide hotkeys anyway; use `hs.hotkey.bind()` for those.
      *
      * The menu is removed when the config is reloaded.
-     * @param menuOrFn Array of menu item objects, a function returning such an array, or null to remove the extra items
+     * @param menuOrFn Array of menu items, a function returning such an array, or null to remove the extra items
      */
-    function setMenu(menuOrFn: Array<Record<string, any>> | ((modifiers: string[]) => Array<Record<string, any>>) | null): void;
+    function setMenu(menuOrFn: HSMenuItem[] | ((modifiers: string[]) => HSMenuItem[]) | null): void;
 
 }
 
@@ -3758,6 +4295,424 @@ declare namespace hs.docs {
      */
     function apiJSON(): string | null;
 
+}
+
+/**
+ * Read calendar events, and read and change reminders, from the macOS Calendar and Reminders
+ * databases (EventKit).
+ *
+ * Events need full access to calendars: call `hs.permissions.requestCalendars()` to ask for it,
+ * and `hs.permissions.checkCalendars()` to see whether it has been granted. Reminders need access
+ * to reminders, from `hs.permissions.requestReminders()` and `hs.permissions.checkReminders()`.
+ * Every method here throws (or, for one that returns a Promise, rejects) while the access it
+ * needs hasn't been granted.
+ *
+ * Events are `HSCalendarEvent` objects, and reminders are `HSReminder` objects.
+ *
+ * ## Finding meeting links for today
+ * ```js
+ * hs.eventkit.eventsToday().forEach(e => {
+ *     const text = [e.location, e.notes, e.url].join(" ")
+ *     const link = text.match(/https:\/\/[\w.-]*(zoom\.us|teams\.microsoft\.com)\/\S+/)
+ *     if (link) console.log(e.title + ": " + link[0])
+ * })
+ * ```
+ *
+ * ## Adding a reminder and ticking it off
+ * ```js
+ * const r = hs.eventkit.createReminder({
+ *     title: "Water the plants",
+ *     dueDate: new Date(Date.now() + 3600000),
+ *     alarmDates: [new Date(Date.now() + 3600000)]
+ * })
+ * // ...later
+ * r.update({ isCompleted: true })
+ * ```
+ */
+declare namespace hs.eventkit {
+    /**
+     * The calendars that hold events.
+     *
+     * Each entry is an object with `id`, `title` and `source` (the account, e.g. "iCloud") keys.
+     * @returns An array of calendar objects
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function calendars(): {id: string, title: string, source: string | null}[];
+
+    /**
+     * The events that overlap a date range, sorted by start date.
+     *
+     * EventKit only searches up to four years at a time; a longer range is cut short.
+     * @param start The start of the range
+     * @param end The end of the range
+     * @param calendarIDs The `id`s of the calendars to search (default: all of them)
+     * @returns The events
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function events(start: Date, end: Date, calendarIDs?: string[] | null): HSCalendarEvent[];
+
+    /**
+     * The events in a date range whose title, location, notes or URL contain some text
+     * (ignoring case), sorted by start date.
+     * @param query The text to look for
+     * @param start The start of the range
+     * @param end The end of the range
+     * @param calendarIDs The `id`s of the calendars to search (default: all of them)
+     * @returns The events
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function search(query: string, start: Date, end: Date, calendarIDs?: string[] | null): HSCalendarEvent[];
+
+    /**
+     * The events that overlap today (from midnight to midnight, including any that have already
+     * finished), sorted by start date.
+     * @param calendarIDs The `id`s of the calendars to search (default: all of them)
+     * @returns The events
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function eventsToday(calendarIDs?: string[] | null): HSCalendarEvent[];
+
+    /**
+     * The events that overlap tomorrow (from midnight to midnight), sorted by start date.
+     * @param calendarIDs The `id`s of the calendars to search (default: all of them)
+     * @returns The events
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function eventsTomorrow(calendarIDs?: string[] | null): HSCalendarEvent[];
+
+    /**
+     * The lists that hold reminders.
+     *
+     * Each entry is an object with `id`, `title`, `source` (the account, e.g. "iCloud") and
+     * `isDefault` (whether new reminders go there unless told otherwise) keys.
+     * @returns An array of reminder list objects
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function reminderLists(): {id: string, title: string, source: string | null, isDefault: boolean}[];
+
+    /**
+     * All reminders, completed or not.
+     *
+     * Sorted like `incompleteReminders()`.
+     * @param listIDs The `id`s of the lists to search (default: all of them)
+     * @returns A Promise resolving to the reminders
+     */
+    function reminders(listIDs?: string[] | null): Promise<HSReminder[]>;
+
+    /**
+     * The reminders that haven't been completed, sorted by due date (those without one last),
+     * then by when they were created.
+     * @param listIDs The `id`s of the lists to search (default: all of them)
+     * @returns A Promise resolving to the reminders
+     */
+    function incompleteReminders(listIDs?: string[] | null): Promise<HSReminder[]>;
+
+    /**
+     * The reminders that were completed during a date range, sorted by when they were completed.
+     * @param start The start of the range
+     * @param end The end of the range
+     * @param listIDs The `id`s of the lists to search (default: all of them)
+     * @returns A Promise resolving to the reminders
+     */
+    function completedReminders(start: Date, end: Date, listIDs?: string[] | null): Promise<HSReminder[]>;
+
+    /**
+     * The reminder with an identifier, such as one saved from a reminder's `id` earlier.
+     * @param id The reminder's `id`
+     * @returns The reminder, or `null` if there isn't one with that `id`
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function reminder(id: string): HSReminder | null;
+
+    /**
+     * Creates and saves a new reminder.
+     *
+     * `properties` must have a `title`, and can have any of the other keys `HSReminder.update()`
+     * takes. Without a `listID`, the reminder goes in the default list for new reminders.
+     *
+     * A due date doesn't produce a notification by itself; add `alarmDates` for that.
+     * @param properties The new reminder's properties
+     * @returns The new reminder
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function createReminder(properties: HSReminderChanges & {title: string}): HSReminder | null;
+
+}
+
+/**
+ * An event from a calendar, as returned by `hs.eventkit.events()` and its relatives.
+ *
+ * Each property is read from the underlying calendar event when you access it, so fetching many
+ * events is cheap even when you only look at a few of their properties. An event is a snapshot:
+ * if it changes in Calendar after you fetched it, fetch it again to see the change.
+ *
+ * Don't create these yourself; they come from `hs.eventkit`.
+ */
+declare class HSCalendarEvent {
+    /**
+     * Returns a plain object holding all of the event's properties, for JSON serialisation.
+     *
+     * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
+     * @returns An object with every property of the event, with the values of its properties of the same names
+     */
+    toJSON(): {id: string, externalID: string | null, title: string, location: string | null, notes: string | null, url: string | null, startDate: Date, endDate: Date, occurrenceDate: Date | null, isAllDay: boolean, timeZone: string | null, isActive: boolean, isRecurring: boolean, isDetached: boolean, status: "none" | "confirmed" | "tentative" | "canceled", availability: "busy" | "free" | "tentative" | "unavailable" | "notSupported", calendarID: string | null, calendarTitle: string | null};
+
+    /**
+     * The event's identifier on this Mac.
+     *
+     * Every occurrence of a repeating event has the same `id`, so use it together with
+     * `occurrenceDate` (or `startDate`) to tell occurrences apart.
+     */
+    readonly id: string;
+
+    /**
+     * The identifier the calendar server gives the event, which is the same on every device
+     * but isn't guaranteed to be unique.
+     */
+    readonly externalID: string | null;
+
+    /**
+     * The event's title.
+     */
+    readonly title: string;
+
+    /**
+     * The event's location, which often holds a Zoom or Teams link.
+     */
+    readonly location: string | null;
+
+    /**
+     * The event's notes (its description), which often hold a meeting link.
+     */
+    readonly notes: string | null;
+
+    /**
+     * The URL attached to the event.
+     */
+    readonly url: string | null;
+
+    /**
+     * When the event starts.
+     */
+    readonly startDate: Date;
+
+    /**
+     * When the event ends.
+     */
+    readonly endDate: Date;
+
+    /**
+     * The original start of this occurrence of a repeating event, which stays the same if the
+     * occurrence is moved.
+     */
+    readonly occurrenceDate: Date | null;
+
+    /**
+     * Whether this is an all-day event.
+     */
+    readonly isAllDay: boolean;
+
+    /**
+     * The event's time zone (e.g. `"Europe/London"`), or `null` for a floating event that
+     * follows the Mac's time zone.
+     */
+    readonly timeZone: string | null;
+
+    /**
+     * Whether the event is happening now: from its start up to (but not including) its end, or
+     * for an all-day event, at any time on the days it covers.
+     *
+     * This is worked out each time you read it, so a long-lived event object stays accurate.
+     */
+    readonly isActive: boolean;
+
+    /**
+     * Whether the event repeats.
+     */
+    readonly isRecurring: boolean;
+
+    /**
+     * Whether this occurrence of a repeating event has been changed from the rest.
+     */
+    readonly isDetached: boolean;
+
+    /**
+     * The event's status: `"none"`, `"confirmed"`, `"tentative"` or `"canceled"`.
+     */
+    readonly status: string;
+
+    /**
+     * How the event shows on a schedule: `"busy"`, `"free"`, `"tentative"`, `"unavailable"`,
+     * or `"notSupported"` when its calendar doesn't support availability.
+     */
+    readonly availability: string;
+
+    /**
+     * The identifier of the event's calendar, as in `hs.eventkit.calendars()`.
+     */
+    readonly calendarID: string | null;
+
+    /**
+     * The title of the event's calendar.
+     */
+    readonly calendarTitle: string | null;
+
+}
+
+/**
+ * A reminder from the Reminders app, as returned by `hs.eventkit.incompleteReminders()` and its
+ * relatives.
+ *
+ * Each property is read from the underlying reminder when you access it. A reminder is a snapshot:
+ * if it changes in Reminders after you fetched it, fetch it again to see the change.
+ *
+ * The properties are read-only; change a reminder with `update()`, which saves the change straight
+ * away, and delete it with `remove()`.
+ *
+ * Don't create these yourself; they come from `hs.eventkit`, and `hs.eventkit.createReminder()`
+ * makes new ones.
+ */
+declare class HSReminder {
+    /**
+     * Changes some of the reminder's properties and saves the change.
+     *
+     * The properties `changes` leaves out are left as they are.
+     *
+     * If anything in `changes` is invalid, or the change can't be saved, this throws and the
+     * reminder is left as it was.
+     * @param changes The properties to change
+     * @returns The reminder, for chaining
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    update(changes: HSReminderChanges): HSReminder | null;
+
+    /**
+     * Deletes the reminder.
+     *
+     * The object keeps its properties afterwards, but it can't be updated or saved again.
+     * @returns true once the reminder has been deleted
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    remove(): boolean;
+
+    /**
+     * Returns a plain object holding all of the reminder's properties, for JSON serialisation.
+     *
+     * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
+     * @returns An object with every property of the reminder, with the values of its properties of the same names
+     */
+    toJSON(): {id: string, externalID: string | null, title: string, notes: string | null, url: string | null, dueDate: Date | null, isAllDay: boolean, priority: "none" | "low" | "medium" | "high", isCompleted: boolean, completionDate: Date | null, alarmDates: Date[], isRecurring: boolean, listID: string | null, listTitle: string | null, creationDate: Date | null, lastModifiedDate: Date | null};
+
+    /**
+     * The reminder's identifier on this Mac, which `hs.eventkit.reminder()` finds it by.
+     */
+    readonly id: string;
+
+    /**
+     * The identifier the server gives the reminder, which is the same on every device but isn't
+     * guaranteed to be unique.
+     */
+    readonly externalID: string | null;
+
+    /**
+     * The reminder's title.
+     */
+    readonly title: string;
+
+    /**
+     * The reminder's notes.
+     */
+    readonly notes: string | null;
+
+    /**
+     * The URL attached to the reminder.
+     */
+    readonly url: string | null;
+
+    /**
+     * When the reminder is due, or `null` if it has no due date. For a reminder that is due on a
+     * day rather than at a time (see `isAllDay`), this is the start of that day.
+     */
+    readonly dueDate: Date | null;
+
+    /**
+     * Whether the reminder is due on a day, rather than at a particular time. Always `false` for a
+     * reminder with no due date.
+     */
+    readonly isAllDay: boolean;
+
+    /**
+     * The reminder's priority: `"none"`, `"low"`, `"medium"` or `"high"`.
+     */
+    readonly priority: string;
+
+    /**
+     * Whether the reminder has been completed.
+     */
+    readonly isCompleted: boolean;
+
+    /**
+     * When the reminder was completed, or `null` if it hasn't been.
+     */
+    readonly completionDate: Date | null;
+
+    /**
+     * When the reminder's alerts go off. Only alerts at a set time are listed; Reminders can also
+     * have alerts for arriving at or leaving a place, which `update()` leaves alone.
+     *
+     * A due date doesn't produce a notification by itself: add an alert for that.
+     */
+    readonly alarmDates: Date[];
+
+    /**
+     * Whether the reminder repeats.
+     */
+    readonly isRecurring: boolean;
+
+    /**
+     * The identifier of the reminder's list, as in `hs.eventkit.reminderLists()`.
+     */
+    readonly listID: string | null;
+
+    /**
+     * The title of the reminder's list.
+     */
+    readonly listTitle: string | null;
+
+    /**
+     * When the reminder was created.
+     */
+    readonly creationDate: Date | null;
+
+    /**
+     * When the reminder was last changed.
+     */
+    readonly lastModifiedDate: Date | null;
+
+}
+
+/**
+ * Properties of a reminder to set, for `HSReminder.update()` and `hs.eventkit.createReminder()`
+ */
+interface HSReminderChanges {
+    /** The reminder's title */
+    title?: string;
+    /** Its notes, or `null` to clear them */
+    notes?: string | null;
+    /** Its URL, or `null` to clear it */
+    url?: string | null;
+    /** When it's due, or `null` to clear it (which also clears `isAllDay`). Keeps the reminder's `isAllDay` unless that's set too */
+    dueDate?: Date | null;
+    /** `true` makes the reminder due on its due date's day, rather than at its time. Needs a due date */
+    isAllDay?: boolean;
+    /** Its priority */
+    priority?: "none" | "low" | "medium" | "high";
+    /** Whether it's done, which also sets or clears `completionDate` */
+    isCompleted?: boolean;
+    /** When to alert about it, replacing its timed alerts; `[]` removes them */
+    alarmDates?: Date[];
+    /** The ID of the list to put it in */
+    listID?: string;
 }
 
 /**
@@ -3813,7 +4768,7 @@ declare namespace hs.eventtap {
      * @param listenOnly If true, the tap receives events but cannot modify or suppress them. Omit or pass false for a modify tap (the default).
      * @returns An HSEventTap watcher, or null if the tap could not be created
      */
-    function addWatcher(types: number[], callback: (event: HSEventTapEvent) => boolean | undefined, listenOnly: boolean): HSEventTap | null;
+    function addWatcher(types: number[], callback: (event: HSEventTapEvent) => boolean | undefined, listenOnly?: boolean): HSEventTap | null;
 
     /**
      * Stop and remove a previously created watcher
@@ -3828,9 +4783,9 @@ declare namespace hs.eventtap {
      * held when it's created. It is a single key event: to send a whole keystroke with modifiers to an
      * application, including the modifier key presses some applications need to see, use
      * `hs.eventtap.keyStroke(mods, key, app)`.
-     * @param key A key name or character (e.g. "a", "space", "return", "f1"), resolved
+     * @param key A key name or character (e.g. "a", "space", "return", "f1"), resolved through the current keyboard layout (see `hs.keycodes.map`), or a numeric virtual key code
      * @param isDown true for key down, false for key up
-     * @param mods An array of modifier names (e.g. ["cmd", "shift"]), as accepted by `hs.eventtap.keyStroke()`.
+     * @param mods An array of modifier names (e.g. ["cmd", "shift"]), as accepted by `hs.eventtap.keyStroke()`. Omit to keep the modifiers that are currently held.
      * @returns An HSEventTapEvent, or null if the key name is unknown
      */
     function makeKeyEvent(key: string | number, isDown: boolean, mods?: string[] | null): HSEventTapEvent | null;
@@ -3842,7 +4797,7 @@ declare namespace hs.eventtap {
      * held when it's created.
      * @param keyCode A numeric virtual key code
      * @param isDown true for key down, false for key up
-     * @param mods An array of modifier names (e.g. ["cmd", "shift"]), as accepted by `hs.eventtap.keyStroke()`.
+     * @param mods An array of modifier names (e.g. ["cmd", "shift"]), as accepted by `hs.eventtap.keyStroke()`. Omit to keep the modifiers that are currently held.
      * @returns An HSEventTapEvent
      */
     function makeKeyEventWithCode(keyCode: number, isDown: boolean, mods?: string[] | null): HSEventTapEvent | null;
@@ -3898,8 +4853,8 @@ declare namespace hs.eventtap {
      * released around the key, as a real keyboard does, so applications that track modifier
      * key presses themselves see them held.
      * @param mods An array of modifier names (e.g. ["cmd", "shift"])
-     * @param key A key name or character (e.g. "a", "space", "return"), resolved
-     * @param app The application to send the keystroke to. Omit, or pass null, to
+     * @param key A key name or character (e.g. "a", "space", "return"), resolved through the current keyboard layout (see `hs.keycodes.map`), or a numeric virtual key code, which always presses the same physical key
+     * @param app The application to send the keystroke to. Omit, or pass null, to send it to the frontmost application.
      */
     function keyStroke(mods: string[], key: string | number, app?: HSApplication | null): void;
 
@@ -4051,10 +5006,10 @@ declare namespace hs.eventtap {
      *
      * Requires Accessibility permission.
      * @remarks The hotkey stays bound until you disable it, even if you don't keep a reference to it.
-     * @param mods An array of modifier key strings. Supports generic names (`cmd`, `shift`, `alt`,
-     * @param key A key name or character (e.g., "a", "space", "f1"), resolved through the
-     * @param onPressed Called when the key combination is pressed, and again for
-     * @param onReleased Called when the key is released, or as soon as a key
+     * @param mods An array of modifier key strings. Supports generic names (`cmd`, `shift`, `alt`, `ctrl`, `fn`) and side-specific names (`leftCmd`, `rightCmd`, `leftAlt`, `rightAlt`, `leftCtrl`, `rightCtrl`, `leftShift`, `rightShift`). macOS reports `fn` as held on every press of the arrow keys, F-keys, help, home, end, page up/down, forward delete and keypad clear, so on those keys a hotkey with `fn` also fires without it (one without `fn` still works).
+     * @param key A key name or character (e.g., "a", "space", "f1"), resolved through the current keyboard layout (see `hs.eventtap.followsKeyboardLayout`), or a numeric virtual key code, which always means the same physical key
+     * @param onPressed Called when the key combination is pressed, and again for each key repeat while the whole combination stays held, or null
+     * @param onReleased Called when the key is released, or as soon as a key repeat shows the combination is no longer held (e.g. a modifier was let go first), or null. After that, the key's remaining repeats and its release pass through as normal.
      * @returns An `HSEventTapHotkey` object, or null if binding failed
      */
     function bindHotkey(mods: string[], key: string | number, onPressed: (() => void) | null, onReleased: (() => void) | null): HSEventTapHotkey | null;
@@ -4204,7 +5159,7 @@ declare class HSEventTapEvent {
      * provided, the event is delivered directly to that process by PID.
      * @param app The application to target, or null/omit to post globally
      */
-    post(app: HSApplication | null): void;
+    post(app?: HSApplication | null): void;
 
     /**
      * Type name for introspection
@@ -4212,9 +5167,15 @@ declare class HSEventTapEvent {
     readonly typeName: string;
 
     /**
-     * The numeric event type, matching a value in hs.eventtap.eventTypes
+     * The numeric code of the kind of event this is, matching a value in hs.eventtap.eventTypes
      */
-    readonly type: number;
+    readonly code: number;
+
+    /**
+     * The name of the kind of event this is (e.g. "keyDown"), matching a key in hs.eventtap.eventTypes,
+     * or null if the event's code isn't one listed there
+     */
+    readonly name: string | null;
 
     /**
      * The virtual key code for keyboard events (get/set)
@@ -4276,7 +5237,7 @@ declare class HSEventTapEvent {
      * `hs.eventtap.eventTypes.systemDefined`; other kinds of system-defined event, which don't
      * represent a key, also yield null.
      */
-    readonly systemKey: Record<string, any> | null;
+    readonly systemKey: {key: string, keyCode: number, isDown: boolean, isRepeat: boolean} | null;
 
 }
 
@@ -4465,7 +5426,7 @@ declare namespace hs.fs {
      * @param length Maximum number of bytes to read. Pass `0` (or omit) to read to the end of the file.
      * @returns The file contents as a UTF-8 string, or `null` if the file cannot be read.
      */
-    function read(path: string, offset: number, length: number): string | null;
+    function read(path: string, offset?: number, length?: number): string | null;
 
     /**
      * Call a function for each line of a file.
@@ -4672,20 +5633,10 @@ declare namespace hs.fs {
      * Get metadata attributes for a file or directory.
      *
      * Does not follow symbolic links. Use `isSymlink` to detect links before calling this if needed.
-     *
-     * Returns an object with:
-     * - `size` — Size in bytes (`number`).
-     * - `type` — One of `"file"`, `"directory"`, `"symlink"`, `"socket"`, `"characterSpecial"`, `"blockSpecial"`, or `"unknown"`.
-     * - `permissions` — POSIX permission bits as an integer (e.g. `0o644` = `420`).
-     * - `ownerID` — Owner UID.
-     * - `groupID` — Owner GID.
-     * - `inode` — Inode number.
-     * - `creationDate` — Creation date as seconds since the Unix epoch.
-     * - `modificationDate` — Last modification date as seconds since the Unix epoch.
      * @param path Path to inspect. `~` is expanded.
-     * @returns Attributes object, or `null` if the path cannot be accessed.
+     * @returns The path's attributes, or `null` if the path cannot be accessed.
      */
-    function attributes(path: string): Record<string, any> | null;
+    function attributes(path: string): HSFileAttributes | null;
 
     /**
      * Set the access and modification times of a file, creating it if it does not exist
@@ -4799,23 +5750,10 @@ declare namespace hs.fs {
 
     /**
      * Return information about all currently mounted filesystem volumes.
-     *
-     * Returns an object keyed by the volume mount path. Each value contains:
-     * - `name` — Localised display name of the volume.
-     * - `isLocal` — `true` if the volume is locally connected.
-     * - `isInternal` — `true` if the volume resides on internal storage.
-     * - `isEjectable` — `true` if the volume can be ejected.
-     * - `isRemovable` — `true` if the volume resides on removable media.
-     * - `isBrowsable` — `true` if the volume can be browsed by the user.
-     * - `isReadOnly` — `true` if the volume is mounted read-only.
-     * - `isRootFileSystem` — `true` if this is the root filesystem (`/`).
-     * - `totalCapacity` — Total size in bytes.
-     * - `availableCapacity` — Available space in bytes.
-     * - `uuid` — Volume UUID string (if available).
      * @param showHidden Pass `true` to include hidden volumes. Defaults to `false`.
-     * @returns Object keyed by mount path, or `null` on failure.
+     * @returns The volumes, keyed by mount path, or `null` on failure.
      */
-    function volumes(showHidden: boolean): Record<string, any> | null;
+    function volumes(showHidden?: boolean): Record<string, HSVolumeInfo> | null;
 
     /**
      * Unmount and eject the volume at the given path.
@@ -5074,9 +6012,9 @@ declare class HSFile {
      *
      * Returns the same object as `hs.fs.attributes()`, but reads it from the open file itself, so it
      * remains accurate after the file has been renamed or removed.
-     * @returns Attributes object, or `null` on failure.
+     * @returns The file's attributes, or `null` on failure.
      */
-    attributes(): Record<string, any> | null;
+    attributes(): HSFileAttributes | null;
 
     /**
      * Set the POSIX permission bits of the file.
@@ -5258,10 +6196,10 @@ declare class HSVolumeWatcher {
 
     /**
      * Sets the callback function invoked when volume events occur.
-     * @param fn Called with the event name and an info dictionary; see type documentation for event names and info keys.
+     * @param fn Called with the event name and an info object; see the type documentation for which info keys each event has.
      * @returns self, for chaining
      */
-    setCallback(fn: (event: string, info: Record<string, any>) => void): HSVolumeWatcher;
+    setCallback(fn: (event: "didMount" | "didUnmount" | "willUnmount" | "didRename", info: {path: string, name?: string, oldPath?: string, oldName?: string}) => void): HSVolumeWatcher;
 
     /**
      * Stops the watcher and releases all resources. Called automatically during shutdown.
@@ -5273,6 +6211,56 @@ declare class HSVolumeWatcher {
      */
     readonly identifier: string;
 
+}
+
+/**
+ * The metadata of a file or directory, from `hs.fs.attributes()` and `HSFile.attributes()`
+ */
+interface HSFileAttributes {
+    /** Size in bytes */
+    size: number;
+    /** What kind of file it is */
+    type: "file" | "directory" | "symlink" | "socket" | "characterSpecial" | "blockSpecial" | "unknown";
+    /** POSIX permission bits as an integer (e.g. `0o644` = `420`) */
+    permissions: number;
+    /** Owner UID */
+    ownerID: number;
+    /** Owner GID */
+    groupID: number;
+    /** Inode number */
+    inode: number;
+    /** Creation date as seconds since the Unix epoch */
+    creationDate: number;
+    /** Last modification date as seconds since the Unix epoch */
+    modificationDate: number;
+}
+
+/**
+ * A mounted volume, from `hs.fs.volumes()`. Each field is present only if the volume reports it
+ */
+interface HSVolumeInfo {
+    /** Localised display name of the volume */
+    name?: string;
+    /** `true` if the volume is locally connected */
+    isLocal?: boolean;
+    /** `true` if the volume resides on internal storage */
+    isInternal?: boolean;
+    /** `true` if the volume can be ejected */
+    isEjectable?: boolean;
+    /** `true` if the volume resides on removable media */
+    isRemovable?: boolean;
+    /** `true` if the volume can be browsed by the user */
+    isBrowsable?: boolean;
+    /** `true` if the volume is mounted read-only */
+    isReadOnly?: boolean;
+    /** `true` if this is the root filesystem (`/`) */
+    isRootFileSystem?: boolean;
+    /** Total size in bytes */
+    totalCapacity?: number;
+    /** Available space in bytes */
+    availableCapacity?: number;
+    /** Volume UUID string */
+    uuid?: string;
 }
 
 /**
@@ -5356,14 +6344,175 @@ declare namespace hs.hashing {
 }
 
 /**
+ * Information about this Mac's hardware and how busy it is (CPU and memory usage, load
+ * average, swap and memory pressure), and whether it is in light or dark mode.
+ *
+ * Every reading is a single cheap system call, so to monitor something over time, read it from
+ * an `hs.timer`. The exception is CPU usage, which macOS only reports as running totals: a
+ * percentage needs two readings some time apart, so `cpuUsage()` and `cpuCoreUsage()` return
+ * Promises that resolve after the interval you choose.
+ *
+ * ```js
+ * hs.timer.every(5, async () => {
+ *     const cpu = await hs.hostinfo.cpuUsage(1)
+ *     const mem = hs.hostinfo.memoryUsage()
+ *     console.log(`CPU ${cpu.active.toFixed(0)}%, app memory ${(mem.appMemory / 2 ** 30).toFixed(1)} GiB`)
+ * })
+ * ```
+ */
+declare namespace hs.hostinfo {
+    /**
+     * Measures how busy the CPU is, across all of its cores, over an interval.
+     *
+     * macOS only reports how much CPU time has been spent since the Mac started, so this takes
+     * one reading now and another after `seconds`, and reports how the time in between was
+     * spent. Nothing blocks while it waits. Shorter intervals react faster but are noisier.
+     * @param seconds How long to measure for, in seconds, up to an hour (3600). Defaults to 1.
+     * @returns A Promise that resolves with the CPU usage over the interval, or rejects with an `EINVALIDARG` error if `seconds` isn't a positive number no larger than 3600
+     */
+    function cpuUsage(seconds?: number): Promise<HSCPUUsage>;
+
+    /**
+     * Measures how busy each CPU core is over an interval. See `cpuUsage()` for how the
+     * measurement works.
+     * @param seconds How long to measure for, in seconds, up to an hour (3600). Defaults to 1.
+     * @returns A Promise that resolves with one entry per core, in the order macOS numbers them, or rejects with an `EINVALIDARG` error if `seconds` isn't a positive number no larger than 3600
+     */
+    function cpuCoreUsage(seconds?: number): Promise<HSCPUUsage[]>;
+
+    /**
+     * How physical memory is being used right now, in bytes.
+     *
+     * The fields match the kernel's accounting (what `vm_stat` prints, converted from pages to
+     * bytes). Little memory is ever "free" on macOS, since the system keeps recently used files
+     * in memory until something else needs it, so `appMemory` is usually the most useful figure.
+     * Activity Monitor's "Memory Used" is `appMemory + wired + compressed`.
+     * @returns How memory is being used, or `null` if macOS wouldn't say
+     */
+    function memoryUsage(): {
+        /** The physical memory installed */
+        total: number;
+        /** Memory not being used for anything */
+        free: number;
+        /** Memory in use that has been used recently */
+        active: number;
+        /** Memory in use that hasn't been used recently, and can be reclaimed */
+        inactive: number;
+        /** Memory holding data read ahead of time, in case it's needed */
+        speculative: number;
+        /** Memory the kernel has locked in place, which can't be compressed or swapped out */
+        wired: number;
+        /** Memory apps have marked as safe for the system to discard */
+        purgeable: number;
+        /** Memory used to hold compressed data (Activity Monitor's "Compressed") */
+        compressed: number;
+        /** Memory used by apps and processes (Activity Monitor's "App Memory") */
+        appMemory: number;
+        /** Memory holding file contents that can be dropped if needed (Activity Monitor's "Cached Files") */
+        cachedFiles: number;
+    } | null;
+
+    /**
+     * How much swap space is in use, in bytes. macOS grows and shrinks the swap space as it
+     * needs to, so `total` changes over time and is 0 when nothing is swapped out.
+     * @returns Swap usage, or `null` if macOS wouldn't say
+     */
+    function swapUsage(): {
+        /** The size of the swap space */
+        total: number;
+        /** How much of it is in use */
+        used: number;
+        /** How much of it is not in use */
+        available: number;
+    } | null;
+
+    /**
+     * The system load average: the average number of processes running or waiting to run, over
+     * the last 1, 5 and 15 minutes.
+     * @returns The 1, 5 and 15 minute load averages, or `null` if macOS wouldn't say
+     */
+    function loadAverage(): number[] | null;
+
+    /**
+     * How short of memory the system is right now, as macOS judges it. This is the same
+     * measure as the graph in Activity Monitor's Memory tab. To be told when it changes, use
+     * `on("memoryPressure", ...)`.
+     * @returns The memory pressure level, or `null` if macOS wouldn't say
+     */
+    function memoryPressure(): "normal" | "warning" | "critical" | null;
+
+    /**
+     * Whether macOS is using its light or dark appearance right now. When the appearance is set
+     * to Auto, this is the one currently in use. To be told when it changes, use
+     * `on("interfaceStyle", ...)`.
+     * @returns The current interface style
+     */
+    function interfaceStyle(): "light" | "dark";
+
+    /**
+     * Register a listener for host events.
+     *
+     * - `"memoryPressure"` fires when the system's memory pressure level changes (see `memoryPressure()`). The listener gets the new level.
+     * - `"interfaceStyle"` fires when macOS switches between its light and dark appearance (see `interfaceStyle()`), including automatic switches when the appearance is set to Auto. The listener gets the new style.
+     * @param event The event to listen for
+     * @param listener Called with the new memory pressure level or interface style
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function on(event: "memoryPressure" | "interfaceStyle", listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
+
+    /**
+     * Remove a previously registered host event listener.
+     * @param event The event the listener was registered for
+     * @param listener The function originally passed to `on`
+     */
+    function off(event: "memoryPressure" | "interfaceStyle", listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
+
+    /**
+     * Register a listener that fires at most once, the next time a host event happens. See `on()` for the events.
+     * @param event The event to listen for
+     * @param listener Called once, then automatically removed
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function once(event: "memoryPressure" | "interfaceStyle", listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
+
+    /**
+     * The number of logical CPU cores available on this Mac
+     */
+    const cpuCount: number;
+
+    /**
+     * The amount of physical RAM installed on this Mac, in whole gigabytes. `memoryUsage().total`
+     * gives the exact amount in bytes.
+     */
+    const ramAmount: number;
+
+}
+
+/**
+ * How a CPU's time was spent over a sampling interval, as percentages
+ */
+interface HSCPUUsage {
+    /** Time spent running user processes */
+    user: number;
+    /** Time spent in the kernel */
+    system: number;
+    /** Time spent running low-priority (niced) user processes */
+    nice: number;
+    /** Time spent idle */
+    idle: number;
+    /** Time spent doing anything (`user + system + nice`, or `100 - idle`) */
+    active: number;
+}
+
+/**
  * Module for creating and managing system-wide hotkeys
  */
 declare namespace hs.hotkey {
     /**
      * Bind a hotkey
      * @remarks The hotkey stays bound until you disable it, even if you don't keep a reference to it.
-     * @param mods An array of modifier key strings (e.g., `["cmd", "shift"]`). Supported names:
-     * @param key The key: a name or character (e.g. "a", "space", "return", "f1"), resolved
+     * @param mods An array of modifier key strings (e.g., `["cmd", "shift"]`). Supported names: `cmd` / `command` / `⌘`, `shift` / `⇧`, `alt` / `option` / `⌥`, `ctrl` / `control` / `⌃`.
+     * @param key The key: a name or character (e.g. "a", "space", "return", "f1"), resolved through the current keyboard layout (see `hs.keycodes.map`), or a numeric virtual key code, which always means the same physical key
      * @param onPressed A JavaScript function to call when the hotkey is pressed, or null for no callback
      * @param onReleased A JavaScript function to call when the hotkey is released, or null/omitted for no callback
      * @param onRepeat A JavaScript function to call repeatedly while the hotkey is held down, or null/omitted for no repeat
@@ -5385,8 +6534,8 @@ declare namespace hs.hotkey {
 
     /**
      * Create a hotkey without enabling it
-     * @param mods An array of modifier key strings (e.g., `["cmd", "shift"]`). Supported names:
-     * @param key The key: a name or character (e.g. "a", "space", "return", "f1"), resolved
+     * @param mods An array of modifier key strings (e.g., `["cmd", "shift"]`). Supported names: `cmd` / `command` / `⌘`, `shift` / `⇧`, `alt` / `option` / `⌥`, `ctrl` / `control` / `⌃`.
+     * @param key The key: a name or character (e.g. "a", "space", "return", "f1"), resolved through the current keyboard layout (see `hs.keycodes.map`), or a numeric virtual key code, which always means the same physical key
      * @param onPressed A JavaScript function to call when the hotkey is pressed, or null for no callback
      * @param onReleased A JavaScript function to call when the hotkey is released, or null/omitted for no callback
      * @param onRepeat A JavaScript function to call repeatedly while the hotkey is held down, or null/omitted for no repeat
@@ -5396,17 +6545,35 @@ declare namespace hs.hotkey {
 
     /**
      * Get a list of all currently-enabled hotkeys
-     * @returns An array of objects, each with `mods`, `key`, `keyCode`, `message` and `enabled` fields
+     * @returns The enabled hotkeys
      */
-    function getHotkeys(): Record<string, any>[];
+    function getHotkeys(): ({
+        /** The hotkey's modifier keys */
+        mods: string[];
+        /** The key, as it was given when the hotkey was created */
+        key: string | number;
+        /** The key's virtual key code */
+        keyCode: number;
+        /** The hotkey's message */
+        message: string | null;
+        /** Whether the hotkey is enabled */
+        enabled: boolean;
+    })[];
 
     /**
      * Check whether macOS itself has already claimed a key combination (e.g. for Spotlight, screenshots, etc.)
      * @param mods An array of modifier key strings
      * @param key A key name or character, or a numeric virtual key code
-     * @returns An object with `keyCode`, `mods` and `enabled` fields if the combination is system-assigned, otherwise null
+     * @returns The system's shortcut if the combination is system-assigned, otherwise null
      */
-    function systemAssigned(mods: string[], key: string | number): Record<string, any> | null;
+    function systemAssigned(mods: string[], key: string | number): {
+        /** The shortcut's virtual key code */
+        keyCode: number;
+        /** The shortcut's modifier keys, as Carbon modifier flags */
+        mods: number;
+        /** Whether the shortcut is enabled */
+        enabled: boolean;
+    } | null;
 
     /**
      * Check whether a key combination is available to be bound (i.e. not already claimed by macOS)
@@ -5435,10 +6602,23 @@ declare namespace hs.hotkey {
      * accepts a `message` and a `repeat` callback. `message` is available on any hotkey (not
      * just ones created via bindSpec()) by setting `.message` directly on the returned object;
      * see hs.hotkey's message property for exactly when it is shown.
-     * @param spec An object with the following fields:
+     * @param spec The hotkey to bind
      * @returns A hotkey object, or null if binding failed
      */
-    function bindSpec(spec: any): any;
+    function bindSpec(spec: {
+        /** Modifier keys (e.g. ["cmd", "shift"]) */
+        mods: string[];
+        /** Key name or character (e.g. "h"), or a numeric key code */
+        key: string | number;
+        /** A description shown as a toast when the hotkey fires */
+        message?: string;
+        /** Called when the hotkey is pressed */
+        pressed?: (() => void) | null;
+        /** Called when the hotkey is released */
+        released?: (() => void) | null;
+        /** Called repeatedly while the hotkey is held down */
+        repeat?: (() => void) | null;
+    }): any;
 
     /**
      * Create a new modal hotkey group, optionally entered via a trigger key combination
@@ -5626,7 +6806,7 @@ declare namespace hs.http {
      * @param headers Optional dictionary of request headers.
      * @returns Resolves with the HTTP response.
      */
-    function get(url: string, headers?: Record<string, string> | null): Promise<{status: number, url: string, body: string, headers: object}>;
+    function get(url: string, headers?: Record<string, string> | null): Promise<{status: number, url: string, body: string, headers: Record<string, string>}>;
 
     /**
      * Perform an HTTP POST request.
@@ -5635,7 +6815,7 @@ declare namespace hs.http {
      * @param headers Optional dictionary of request headers.
      * @returns Resolves with the HTTP response.
      */
-    function post(url: string, body?: string | null, headers?: Record<string, string> | null): Promise<{status: number, url: string, body: string, headers: object}>;
+    function post(url: string, body?: string | null, headers?: Record<string, string> | null): Promise<{status: number, url: string, body: string, headers: Record<string, string>}>;
 
     /**
      * Perform an HTTP PUT request.
@@ -5644,7 +6824,7 @@ declare namespace hs.http {
      * @param headers Optional dictionary of request headers.
      * @returns Resolves with the HTTP response.
      */
-    function put(url: string, body?: string | null, headers?: Record<string, string> | null): Promise<{status: number, url: string, body: string, headers: object}>;
+    function put(url: string, body?: string | null, headers?: Record<string, string> | null): Promise<{status: number, url: string, body: string, headers: Record<string, string>}>;
 
     /**
      * Perform an HTTP request with any method (GET, POST, PUT, DELETE, PATCH, etc.).
@@ -5656,7 +6836,7 @@ declare namespace hs.http {
      * @param headers Optional dictionary of request headers.
      * @returns Resolves with the HTTP response.
      */
-    function doRequest(url: string, method: string, body?: string | null, headers?: Record<string, string> | null): Promise<{status: number, url: string, body: string, headers: object}>;
+    function doRequest(url: string, method: string, body?: string | null, headers?: Record<string, string> | null): Promise<{status: number, url: string, body: string, headers: Record<string, string>}>;
 
     /**
      * URL-encode a string for use as a query parameter value.
@@ -5670,13 +6850,25 @@ declare namespace hs.http {
 
     /**
      * Parse a URL into its component parts.
-     *
-     * Returns an object containing only the fields present in the URL. The `queryItems` field
-     * is an array of `{name, value}` objects from the query string.
      * @param url The URL string to parse.
-     * @returns An object with any of the fields: `scheme`, `host`, `port`, `user`, `password`, `path`, `query`, `fragment`, `queryItems`. Returns `null` if the URL is unparseable.
+     * @returns The parts of the URL, with only the fields present in it, or `null` if the URL is unparseable.
      */
-    function urlParts(url: string): Record<string, any> | null;
+    function urlParts(url: string): {
+        /** e.g. `"https"` */
+        scheme?: string;
+        host?: string;
+        port?: number;
+        user?: string;
+        password?: string;
+        /** The path, which may be empty */
+        path: string;
+        /** The query string, without the `?` */
+        query?: string;
+        /** The fragment, without the `#` */
+        fragment?: string;
+        /** The items of the query string */
+        queryItems?: {name: string, value: string}[];
+    } | null;
 
     /**
      * Convert HTML entities in a string to their UTF-8 character equivalents.
@@ -5832,6 +7024,21 @@ declare class HSWebSocket {
  *     .setCallback(handler)
  *     .start()
  * ```
+ *
+ * To keep the p12 file and its passphrase out of your config, store it in the keychain once
+ * with `hs.keychain.importIdentity()`, and then use it by name:
+ *
+ * ```js
+ * // Once, from the Console:
+ * hs.keychain.importIdentity("my server", "/path/to/identity.p12", "passphrase")
+ *
+ * // Then in your config:
+ * const server = hs.httpserver.create()
+ *     .setPort(8443)
+ *     .setTLSFromKeychain("my server")
+ *     .setCallback(handler)
+ *     .start()
+ * ```
  */
 declare namespace hs.httpserver {
     /**
@@ -5925,7 +7132,7 @@ declare class HSHTTPServer {
      * @param callback The request handler, or `null` to clear.
      * @returns This server, for chaining.
      */
-    setCallback(callback: ((method: string, path: string, headers: object, body: string, query: Record<string, string | string[]>) => ({body: string, status: number, headers: object} | Promise<{body: string, status: number, headers: object}>)) | null): HSHTTPServer;
+    setCallback(callback: ((method: string, path: string, headers: Record<string, string>, body: string, query: Record<string, string | string[]>) => ({body: string, status: number, headers: Record<string, string>} | Promise<{body: string, status: number, headers: Record<string, string>}>)) | null): HSHTTPServer;
 
     /**
      * Set the filesystem path to serve static files from.
@@ -5959,12 +7166,27 @@ declare class HSHTTPServer {
      * Configure TLS using a PKCS#12 (.p12) identity file.
      *
      * When TLS is configured, the server accepts HTTPS connections. The `.p12` file must
-     * contain both the certificate and the private key.
+     * contain both the certificate and the private key. If it can't be loaded, `start()` logs
+     * an error and doesn't start, rather than serving without encryption.
      * @param path Absolute path to the `.p12` file.
      * @param password The password protecting the `.p12` file.
      * @returns This server, for chaining.
      */
     setTLSFromPKCS12(path: string, password: string): HSHTTPServer;
+
+    /**
+     * Configure TLS using a certificate and private key (an identity) from the keychain.
+     *
+     * When TLS is configured, the server accepts HTTPS connections. The identity is one stored
+     * with `hs.keychain.importIdentity()` under `name`, or else one in your login keychain whose
+     * certificate is called `name`, as Keychain Access shows it (usually the certificate's common name).
+     * If there's no such identity, `start()` logs an error and doesn't start, rather than serving
+     * without encryption.
+     * @remarks For an identity in your login keychain, macOS may ask for permission to use the private key the first time a client connects
+     * @param name The name of the identity
+     * @returns This server, for chaining.
+     */
+    setTLSFromKeychain(name: string): HSHTTPServer;
 
     /**
      * Start the server and begin accepting connections.
@@ -6159,21 +7381,21 @@ declare namespace hs.ipc {
      * @param directory Directory to install into. Defaults to `/usr/local/bin`.
      * @returns `true` on success, `false` on error (details logged to the console).
      */
-    function installBinary(directory: string): boolean;
+    function installBinary(directory?: string): boolean;
 
     /**
      * Remove the `hs2` command-line tool from the given directory.
      * @param directory Directory to remove from. Defaults to `/usr/local/bin`.
      * @returns `true` on success, `false` if not found or on error.
      */
-    function uninstallBinary(directory: string): boolean;
+    function uninstallBinary(directory?: string): boolean;
 
     /**
      * Check whether the `hs2` command-line tool exists at the given directory.
      * @param directory Directory to check. Defaults to `/usr/local/bin`.
      * @returns `true` if an `hs2` binary exists at that path.
      */
-    function isBinaryInstalled(directory: string): boolean;
+    function isBinaryInstalled(directory?: string): boolean;
 
     /**
      * Whether Hammerspoon 2 is currently connected to the IPC broker, and so can receive commands from `hs2`.
@@ -6224,13 +7446,24 @@ declare namespace hs.keyboard {
 
     /**
      * Returns all currently attached keyboard HID devices.
-     *
-     * Each object has `keyboardID` (number — pass to `keyboardCapsLockState()`/`setKeyboardLED()`),
-     * `productName` (string), `vendorName` (string), `productID` (number), and `vendorID` (number).
-     * `serialNumber` (string) and `locationID` (number) are included when available.
-     * @returns An array of objects describing each attached keyboard
+     * @returns The attached keyboards
      */
-    function attachedKeyboards(): Record<string, any>[];
+    function attachedKeyboards(): {
+        /** The keyboard's ID, for `keyboardCapsLockState()` and `setKeyboardLED()` */
+        keyboardID: number;
+        /** The keyboard's product name, or `""` if it doesn't have one */
+        productName: string;
+        /** The keyboard's manufacturer, or `""` if it doesn't have one */
+        vendorName: string;
+        /** The USB product ID */
+        productID: number;
+        /** The USB vendor ID */
+        vendorID: number;
+        /** The keyboard's serial number, if it has one */
+        serialNumber?: string;
+        /** Where the keyboard is attached, if known */
+        locationID?: number;
+    }[];
 
     /**
      * Checks a specific keyboard's own CapsLock LED state.
@@ -6253,6 +7486,188 @@ declare namespace hs.keyboard {
      * @returns true if the LED was successfully set
      */
     function setKeyboardLED(keyboardID: number, name: string, state: boolean): boolean;
+
+}
+
+/**
+ * Store small secrets, such as passwords, API tokens and TOTP seeds, in the macOS keychain,
+ * so they don't have to live in your config files.
+ *
+ * Each secret is identified by a `service` and an `account`, both strings of your choosing.
+ * A good convention is to use a host name or a Spoon's name as the service, and a user name
+ * as the account.
+ *
+ * Secrets are kept in Hammerspoon 2's own part of the keychain (its keychain access group).
+ * Other apps can't read, list or even see them, and Hammerspoon 2 can't see any other app's
+ * items, such as the passwords saved in the Passwords app. Bear in mind that any code running
+ * in Hammerspoon 2, including every Spoon you load, can read every secret stored here, unless
+ * it's stored with `requireUserPresence`.
+ *
+ * Secrets can be read while the screen is locked, once you've logged in, so timers and
+ * watchers can use them. Reading a secret is asynchronous, because macOS may need to ask you
+ * to authenticate first.
+ *
+ * Errors are thrown (or rejected, for `get()`) as `Error`s with a `code` property:
+ *
+ * | Code | Meaning |
+ * |------|---------|
+ * | `EINVALIDARG` | An argument or option is missing or malformed |
+ * | `ENOENTITLEMENT` | This copy of Hammerspoon 2 can't use the keychain, see `isAvailable` |
+ * | `ECANCELED` | You cancelled the authentication prompt |
+ * | `EAUTH` | Authentication failed |
+ * | `EINTERACTION` | The keychain needed to ask you something, but couldn't |
+ * | `EUNAVAILABLE` | The keychain isn't available, e.g. before you've logged in |
+ * | `ENOENT` | A file to import can't be read |
+ * | `EEXIST` | A certificate or private key to import is already stored under another name |
+ * | `EKEYCHAIN` | Any other keychain error. The message includes its `OSStatus`, which is also in the `status` property |
+ *
+ * ## Quick start
+ *
+ * Store a secret once, from the Console:
+ *
+ * ```js
+ * hs.keychain.set("api.example.com", "me", "my-api-token")
+ * ```
+ *
+ * Then use it in your config:
+ *
+ * ```js
+ * hs.keychain.get("api.example.com", "me").then(token => {
+ *     return fetch("https://api.example.com/things", {
+ *         headers: { Authorization: `Bearer ${token}` }
+ *     })
+ * }).then(response => response.json())
+ *   .then(things => console.log(`${things.length} things`))
+ *   .catch(err => console.error(err.message))
+ * ```
+ *
+ * ## HTTP basic authentication
+ *
+ * ```js
+ * const user = "me"
+ * hs.keychain.get("intranet.example.com", user).then(password => {
+ *     return fetch("https://intranet.example.com/status", {
+ *         headers: { Authorization: "Basic " + hs.hashing.base64Encode(`${user}:${password}`) }
+ *     })
+ * }).then(response => console.log(`Status: ${response.status}`))
+ *   .catch(err => console.error(err.message))
+ * ```
+ *
+ * ## Certificates
+ *
+ * Certificates, and certificates with their private keys (identities), can be stored under a
+ * name of your choosing, and then used by name for TLS, so neither the certificate files nor
+ * their passphrases have to stay on disk or in your config:
+ *
+ * - `hs.httpserver`'s `setTLSFromKeychain(name)` and `hs.socket`'s
+ *   `enableServerTLSFromKeychain(name)` serve TLS with an identity
+ * - `hs.mqtt`'s `caCertificate: "keychain:<name>"` option trusts certificates, and its
+ *   `clientCertificate: "keychain:<name>"` option identifies the client with an identity
+ *
+ * Those look for a certificate stored here first, then for one in your login keychain.
+ *
+ * ```js
+ * // Once, from the Console:
+ * hs.keychain.importIdentity("my server", "~/Downloads/server.p12", "the passphrase")
+ *
+ * // Then in your config:
+ * const server = hs.httpserver.create().setPort(8443).setTLSFromKeychain("my server")
+ * ```
+ */
+declare namespace hs.keychain {
+    /**
+     * Store a secret, replacing any secret already stored for the same service and account.
+     * @param service What the secret is for, such as a host name or a Spoon's name. Can't be empty.
+     * @param account Whose secret it is, such as a user name. Can't be empty.
+     * @param secret The secret itself
+     * @param options How to store the secret
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function set(service: string, account: string, secret: string, options?: {
+        /** A name for the secret, shown by `items()` */
+        label?: string;
+        /** A note about the secret, shown by `items()` */
+        comment?: string;
+        /** Ask you to authenticate (with Touch ID, an Apple Watch, or your password) each time the secret is read. Such secrets aren't listed by `items()`, but can be replaced and removed without authenticating. Defaults to false. */
+        requireUserPresence?: boolean;
+        /** Sync the secret to your other Macs through iCloud Keychain. Defaults to false. Can't be combined with `requireUserPresence`. */
+        synchronizable?: boolean;
+    } | null): void;
+
+    /**
+     * Read a secret. If it was stored with `requireUserPresence`, macOS asks you to
+     * authenticate first, and the Promise settles once you have.
+     * @param service The service the secret was stored with
+     * @param account The account the secret was stored with
+     * @param reason Why the secret is needed, shown in the authentication prompt, as in "Hammerspoon 2 is trying to *reason*"
+     * @returns A Promise that resolves to the secret, or null if there's no secret for that service and account, and rejects with an `Error` if it can't be read (e.g. with code `ECANCELED` if you cancel the authentication prompt)
+     */
+    function get(service: string, account: string, reason?: string | null): Promise<string|null>;
+
+    /**
+     * Remove a secret
+     * @param service The service the secret was stored with
+     * @param account The account the secret was stored with
+     * @returns true if the secret was removed, false if there was no such secret
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function remove(service: string, account: string): boolean;
+
+    /**
+     * List the stored secrets, without the secrets themselves. Secrets stored with
+     * `requireUserPresence` aren't listed, because macOS won't reveal anything about them,
+     * not even that they exist, until you authenticate, and listing never asks you to.
+     * @param service Only list the secrets for this service. Lists every secret if omitted.
+     * @returns The stored secrets, sorted by service and then account
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function items(service?: string | null): Array<{service: string, account: string, label?: string, comment?: string, created?: Date, modified?: Date, synchronizable: boolean}>;
+
+    /**
+     * Store a certificate and its private key (an identity) from a PKCS#12 (`.p12`) file,
+     * replacing any certificates already stored under the same name. Once stored, the private key
+     * can be used for TLS, but can't be read back out. The file can be deleted afterwards.
+     *
+     * A PKCS#12 file can be exported from Keychain Access, or made from a certificate and key
+     * with `openssl pkcs12 -export -in cert.pem -inkey key.pem -out identity.p12`.
+     * @param name The name to store it under, which is how other modules find it. Can't be empty.
+     * @param path The path of the PKCS#12 file
+     * @param passphrase The file's passphrase, if it has one
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function importIdentity(name: string, path: string, passphrase?: string | null): void;
+
+    /**
+     * Store the certificates in a PEM or DER file, such as a private certificate authority's, so
+     * other modules can trust them, replacing any certificates already stored under the same name.
+     * A PEM file may hold several certificates, which are all stored under the name.
+     * @param name The name to store them under, which is how other modules find them. Can't be empty.
+     * @param path The path of the PEM or DER file
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function importCertificate(name: string, path: string): void;
+
+    /**
+     * Remove the certificates, and any private key, stored under a name
+     * @param name The name they were stored under
+     * @returns true if they were removed, false if nothing was stored under that name
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function removeCertificate(name: string): boolean;
+
+    /**
+     * List the stored certificates
+     * @returns The stored certificates, sorted by name. `subject` is the certificate's subject, usually its common name, and `hasPrivateKey` is true for an identity stored with `importIdentity()`.
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function certificates(): Array<{name: string, subject?: string, expires?: Date, hasPrivateKey: boolean}>;
+
+    /**
+     * Whether this copy of Hammerspoon 2 can use the keychain. Copies built without code
+     * signing (such as development builds made with signing turned off) can't, and every
+     * other function then throws an `ENOENTITLEMENT` error.
+     */
+    const isAvailable: boolean;
 
 }
 
@@ -6333,21 +7748,21 @@ declare namespace hs.keycodes {
 
     /**
      * Switches the active keyboard layout to the one with the given localized name.
-     * @param layoutName The localized name of the layout to activate (e.g. `"U.S."`).
+     * @param layoutName The localized name of the layout to activate (e.g. `"U.S."`). Use `layouts()` to enumerate valid names.
      * @returns `true` if the layout was found and selected, `false` otherwise.
      */
     function setLayout(layoutName: string): boolean;
 
     /**
      * Switches the active input method to the one with the given localized name.
-     * @param methodName The localized name of the input method to activate.
+     * @param methodName The localized name of the input method to activate. Use `methods()` to enumerate valid names.
      * @returns `true` if the method was found and selected, `false` otherwise.
      */
     function setMethod(methodName: string): boolean;
 
     /**
      * Switches the active input source to the one with the given reverse-DNS identifier.
-     * @param sourceID The input source ID to activate (e.g. `"com.apple.keylayout.British"`).
+     * @param sourceID The input source ID to activate (e.g. `"com.apple.keylayout.British"`). Use `currentSourceID()` to see the current value.
      * @returns `true` if the source was found and selected, `false` otherwise.
      */
     function setSourceID(sourceID: string): boolean;
@@ -6454,16 +7869,69 @@ declare namespace hs.locale {
 
     /**
      * Returns detailed information about the current or a specified locale.
-     * @param identifier A locale identifier from `availableLocales()`. If omitted, the
-     * @returns A dictionary describing the locale, including (where available):
+     * @param identifier A locale identifier from `availableLocales()`. If omitted, the user's currently selected locale is used.
+     * @returns An object describing the locale. The optional fields are present only where the locale has them
      */
-    function details(identifier?: string | null): Record<string, any>;
+    function details(identifier?: string | null): {
+        /** The locale's identifier, e.g. `"de_CH"` */
+        identifier: string;
+        /** e.g. `"de"` */
+        languageCode?: string;
+        /** e.g. `"CH"` */
+        countryCode?: string;
+        /** e.g. `"Latn"` */
+        scriptCode?: string;
+        variantCode?: string;
+        /** e.g. `"CHF"` */
+        currencyCode?: string;
+        currencySymbol?: string;
+        decimalSeparator?: string;
+        groupingSeparator?: string;
+        collationIdentifier: string;
+        measurementSystem: "metric" | "us" | "uk";
+        usesMetricSystem: boolean;
+        /** e.g. `"Celsius"` */
+        temperatureUnit?: string;
+        timeFormatIs24Hour: boolean;
+        quotationBeginDelimiter?: string;
+        quotationEndDelimiter?: string;
+        alternateQuotationBeginDelimiter?: string;
+        alternateQuotationEndDelimiter?: string;
+        /** The locale's calendar */
+        calendar: {
+            /** e.g. `"gregorian"` */
+            identifier: string;
+            /** The first day of the week, where `1` is Sunday */
+            firstWeekday: number;
+            minimumDaysInFirstWeek: number;
+            amSymbol: string;
+            pmSymbol: string;
+            eraSymbols: string[];
+            longEraSymbols: string[];
+            monthSymbols: string[];
+            shortMonthSymbols: string[];
+            standaloneMonthSymbols: string[];
+            shortStandaloneMonthSymbols: string[];
+            veryShortMonthSymbols: string[];
+            veryShortStandaloneMonthSymbols: string[];
+            quarterSymbols: string[];
+            shortQuarterSymbols: string[];
+            standaloneQuarterSymbols: string[];
+            shortStandaloneQuarterSymbols: string[];
+            weekdaySymbols: string[];
+            shortWeekdaySymbols: string[];
+            standaloneWeekdaySymbols: string[];
+            shortStandaloneWeekdaySymbols: string[];
+            veryShortWeekdaySymbols: string[];
+            veryShortStandaloneWeekdaySymbols: string[];
+        };
+    };
 
     /**
      * Returns the localized display name for a locale identifier.
-     * @param localeCode The locale identifier to look up (e.g. `"de_CH"`). Must be one
-     * @param baseLocaleCode The locale to display the name in. If omitted, the user's
-     * @returns A dictionary with `name` (e.g. `"German"`) and `nameWithDialect`
+     * @param localeCode The locale identifier to look up (e.g. `"de_CH"`). Must be one of the strings returned by `availableLocales()`.
+     * @param baseLocaleCode The locale to display the name in. If omitted, the user's currently selected locale is used. Must be one of the strings returned by `availableLocales()`.
+     * @returns A dictionary with `name` (e.g. `"German"`) and `nameWithDialect` (e.g. `"German (Switzerland)"`), or `null` if either locale code is invalid.
      */
     function localizedName(localeCode: string, baseLocaleCode?: string | null): Record<string, string> | null;
 
@@ -6503,41 +7971,28 @@ declare namespace hs.locale {
  * The module exposes a `geocoder` sub-object for forward/reverse geocoding without
  * requiring Location Services.
  *
- * ## locationTable
- *
- * A `locationTable` is a plain JS object with the following keys:
- *
- * | Key | Type | Description |
- * |-----|------|-------------|
- * | `latitude` | number | Degrees north (positive) or south (negative) |
- * | `longitude` | number | Degrees east (positive) or west (negative) |
- * | `altitude` | number | Metres above sea level (`0` if unknown) |
- * | `horizontalAccuracy` | number | Uncertainty radius in metres (`-1` if invalid) |
- * | `verticalAccuracy` | number | Altitude accuracy in metres (`-1` if invalid) |
- * | `course` | number | Direction of travel in degrees (`-1` if invalid) |
- * | `speed` | number | Metres per second (`-1` if invalid) |
- * | `timestamp` | number | Seconds since the Unix epoch |
+ * Locations are `HSLocation` objects.
  */
 declare namespace hs.location {
     /**
-     * Geocodes an address string into an array of placemarkTables.
+     * Geocodes an address string into an array of places.
      *
-     * Returns a Promise that resolves with an array of placemarkTable objects
+     * Returns a Promise that resolves with an array of `HSPlacemark` objects
      * (sorted by relevance) or rejects with an error message.
      * @param address a free-form address string in any locale
-     * @returns a Promise resolving to an array of placemarkTables
+     * @returns a Promise resolving to the places found
      */
-    function lookupAddress(address: string): Promise<Record<string, any>[]>;
+    function lookupAddress(address: string): Promise<HSPlacemark[]>;
 
     /**
-     * Reverse-geocodes a locationTable into an array of placemarkTables.
+     * Reverse-geocodes a location into an array of places.
      *
      * Returns a Promise that resolves with matching placemarks or rejects with
      * an error.
-     * @param locationTable an object with at least `latitude` and `longitude`
-     * @returns a Promise resolving to an array of placemarkTables
+     * @param locationTable The location to look up, such as an `HSLocation`
+     * @returns a Promise resolving to the places found
      */
-    function lookupLocation(locationTable: Record<string, number>): Promise<Record<string, any>[]>;
+    function lookupLocation(locationTable: {latitude: number, longitude: number}): Promise<HSPlacemark[]>;
 
     /**
      * Returns true if Location Services are enabled system-wide.
@@ -6552,23 +8007,23 @@ declare namespace hs.location {
     function authorizationStatus(): string;
 
     /**
-     * Returns the most recently cached location as a locationTable, or null.
+     * Returns the most recently cached location, or null.
      *
      * Activates Location Services if not already running. The cache is updated
      * periodically while any watcher is running.
-     * @returns a locationTable, or null if no cached location is available
+     * @returns The location, or null if no cached location is available
      */
-    function get(): Record<string, any> | null;
+    function get(): HSLocation | null;
 
     /**
-     * Calculates the straight-line distance in metres between two locationTables.
+     * Calculates the straight-line distance in metres between two locations.
      *
      * Does not require Location Services.
-     * @param from locationTable with at least `latitude` and `longitude`
-     * @param to locationTable with at least `latitude` and `longitude`
+     * @param from The first location, such as an `HSLocation`
+     * @param to The second location, such as an `HSLocation`
      * @returns distance in metres, or `-1` if either table is invalid
      */
-    function distance(from: Record<string, number>, to: Record<string, number>): number;
+    function distance(from: {latitude: number, longitude: number}, to: {latitude: number, longitude: number}): number;
 
     /**
      * Returns the time of sunrise for the given coordinates and date, or null if the sun does not rise on that date (polar night).
@@ -6577,7 +8032,7 @@ declare namespace hs.location {
      * @param date the date to calculate for; pass null or omit to use today
      * @returns A Date object representing the time of sunrise, or null
      */
-    function sunrise(latitude: number, longitude: number, date: Date | null): Date | null;
+    function sunrise(latitude: number, longitude: number, date?: Date | null): Date | null;
 
     /**
      * Returns the time of sunset for the given coordinates and date, or null if the sun does not set on that date (midnight sun).
@@ -6586,7 +8041,7 @@ declare namespace hs.location {
      * @param date the date to calculate for; pass null or omit to use today
      * @returns A Date object representing the time of sunset, or null
      */
-    function sunset(latitude: number, longitude: number, date: Date | null): Date | null;
+    function sunset(latitude: number, longitude: number, date?: Date | null): Date | null;
 
     /**
      * Creates a new location watcher object. Call `.start()` on it to begin
@@ -6614,7 +8069,7 @@ declare namespace hs.location {
  *
  * | Event | Data |
  * |-------|------|
- * | `"location"` | a locationTable |
+ * | `"location"` | an `HSLocation` |
  * | `"error"` | an error message string |
  * | `"authorizationChanged"` | the new status string (`"authorized"`, `"denied"`, `"restricted"`, `"notDetermined"`) |
  */
@@ -6634,16 +8089,16 @@ declare class HSLocationWatcher {
 
     /**
      * Sets the callback function invoked when location events occur.
-     * @param fn Called with the event name and associated data; see type documentation for event names
+     * @param fn Called with the event name and associated data: an `HSLocation` for `"location"`, otherwise a string; see the type documentation
      * @returns self, for chaining
      */
-    setCallback(fn: (event: string, data: Record<string, any>) => void): HSLocationWatcher;
+    setCallback(fn: (event: "location" | "error" | "authorizationChanged", data: HSLocation | string) => void): HSLocationWatcher;
 
     /**
      * Returns the most recently received location, or null if none yet.
-     * @returns a locationTable, or null
+     * @returns The location, or null
      */
-    location(): Record<string, any> | null;
+    location(): HSLocation | null;
 
     /**
      * The unique identifier assigned to this watcher.
@@ -6656,6 +8111,48 @@ declare class HSLocationWatcher {
      */
     distanceFilter: number;
 
+}
+
+/**
+ * A place found by geocoding (a "placemarkTable" in Hammerspoon 1). Fields other than `location` are absent if they're not relevant
+ */
+interface HSPlacemark {
+    /** Place name */
+    name?: string;
+    /** Full formatted address (e.g. "1 Apple Park Way, Cupertino, CA 95014, United States") */
+    fullAddress?: string;
+    /** Abbreviated address (e.g. "Cupertino, CA") */
+    shortAddress?: string;
+    /** City */
+    locality?: string;
+    /** Country name */
+    country?: string;
+    /** ISO country code */
+    countryCode?: string;
+    /** Where the place is */
+    location: HSLocation;
+}
+
+/**
+ * A location, as Location Services reported it (a "locationTable" in Hammerspoon 1)
+ */
+interface HSLocation {
+    /** Degrees north (positive) or south (negative) */
+    latitude: number;
+    /** Degrees east (positive) or west (negative) */
+    longitude: number;
+    /** Metres above sea level (`0` if unknown) */
+    altitude: number;
+    /** Uncertainty radius in metres (`-1` if invalid) */
+    horizontalAccuracy: number;
+    /** Altitude accuracy in metres (`-1` if invalid) */
+    verticalAccuracy: number;
+    /** Direction of travel in degrees (`-1` if invalid) */
+    course: number;
+    /** Metres per second (`-1` if invalid) */
+    speed: number;
+    /** When the location was determined, in seconds since the Unix epoch */
+    timestamp: number;
 }
 
 /**
@@ -6748,18 +8245,19 @@ declare class HSMenuBarItem {
      *
      * While a menu is set, clicking the item opens the menu and the click callback is not called.
      *
-     * Menu item object keys:
-     * - `title` (string, required): The item label. Use `"-"` for a separator line.
-     * - `fn` (function): Callback invoked when the item is chosen.
-     * - `checked` (boolean): If true, a checkmark is shown next to the item.
-     * - `disabled` (boolean): If true, the item is greyed out and cannot be chosen.
-     * - `tooltip` (string): Tooltip shown when hovering over the item.
-     * - `color` (HSColor or hex string): The colour of the item's title text.
-     * - `icon` (HSImage): Icon shown to the left of the title.
-     * - `menu` (array): Nested array of menu item objects to create a submenu.
-     * @param menuOrFn Array of menu item objects, a function returning such an array, or null to remove the menu
+     * The menu items are `HSMenuItem` objects. An item's `shortcut` is shown at the right-hand side of the
+     * item, either as a string of modifier symbols (`⌘` `⇧` `⌥` `⌃`) followed by one key, as the menu shows it
+     * (`"⌘T"`, `"⇧⌘N"`, or just `"F"` for no modifiers), or as an object with the modifiers and key spelled out
+     * (`{ mods: ["cmd", "shift"], key: "n" }`; leave out `mods` for no modifiers). The key can be a character,
+     * a key name such as `"return"`, `"delete"`, `"left"` or `"f5"`, or the symbol a menu draws for it such as
+     * `↩`, `⌫`, `⎋` or `←` (`"⌘⌫"`). Modifier and key names are the same as for `hs.hotkey.bind()`.
+     *
+     * **A menu shortcut is not a system-wide hotkey.** Pressing it chooses the item only while the menu is
+     * open; while the menu is closed it does nothing. To run something from anywhere with a key combination,
+     * also bind it with `hs.hotkey.bind()`.
+     * @param menuOrFn Array of menu items, a function returning such an array, or null to remove the menu
      */
-    setMenu(menuOrFn: Array<Record<string, any>> | ((modifiers: string[]) => Array<Record<string, any>>) | null): void;
+    setMenu(menuOrFn: HSMenuItem[] | ((modifiers: string[]) => HSMenuItem[]) | null): void;
 
     /**
      * Immediately open a menu below this item, independently of any menu set with `setMenu()`.
@@ -6767,9 +8265,9 @@ declare class HSMenuBarItem {
      * This is intended to be called from a click callback, so that a single item can perform an action on one
      * kind of click and offer a menu on another. The menu item objects are the same as for `setMenu()`.
      * If the item is hidden, the menu opens at the mouse pointer instead.
-     * @param entries Array of menu item objects
+     * @param entries The menu's items
      */
-    popUpMenu(entries: Array<Record<string, any>>): void;
+    popUpMenu(entries: HSMenuItem[]): void;
 
     /**
      * Remove this item from the menu bar. It can be shown again with show() while you keep a reference to it.
@@ -6807,6 +8305,40 @@ declare class HSMenuBarItem {
      */
     titleColor: HSColor | null;
 
+}
+
+/**
+ * A keyboard shortcut spelled out, for the `shortcut` of a menu item. Modifier and key names are the same as for `hs.hotkey.bind()`
+ */
+interface HSMenuShortcut {
+    /** The modifier keys, e.g. `["cmd", "shift"]`. Leave out for no modifiers */
+    mods?: string[];
+    /** The key: a numeric virtual key code, a character, a key name such as `"return"`, `"delete"`, `"left"` or `"f5"`, or the symbol a menu draws for it such as `"↩"` */
+    key: string | number;
+}
+
+/**
+ * An item in a menu built from JavaScript, for `HSMenuBarItem.setMenu()`, `HSMenuBarItem.popUpMenu()` and `hs.dockicon.setMenu()`
+ */
+interface HSMenuItem {
+    /** The item's label. Use `"-"` for a separator line */
+    title: string;
+    /** Called when the item is chosen */
+    fn?: () => void;
+    /** If true, a checkmark is shown next to the item */
+    checked?: boolean;
+    /** If true, the item is greyed out and cannot be chosen */
+    disabled?: boolean;
+    /** Shown when hovering over the item */
+    tooltip?: string;
+    /** The colour of the item's title, as an `HSColor` or a hex string */
+    color?: HSColor | string;
+    /** An icon shown to the left of the title */
+    icon?: HSImage;
+    /** The items of a submenu */
+    menu?: HSMenuItem[];
+    /** A keyboard shortcut shown at the right-hand side of the item: a string of modifier symbols (`⌘` `⇧` `⌥` `⌃`) followed by one key, as the menu shows it (`"⇧⌘N"`, or just `"F"` for no modifiers), or the modifiers and key spelled out. It only works while the menu is open */
+    shortcut?: string | HSMenuShortcut;
 }
 
 /**
@@ -6905,7 +8437,7 @@ declare class HSMIDIDevice {
      * - `pitchWheelChange`: `pitchChange` (0-16383, center `8192`), `channel` (0-15)
      * @param commandType The command type string
      * @param metadata A table of command-specific fields
-     * @returns `true` if the command was sent, `false` if the device has no
+     * @returns `true` if the command was sent, `false` if the device has no destination (e.g. a source with no destination of the same name) or `commandType`/`metadata` was invalid
      */
     sendCommand(commandType: string, metadata: object): boolean;
 
@@ -6932,9 +8464,9 @@ declare class HSMIDIDevice {
      * Returns a plain object describing this device, for JSON serialisation
      *
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-     * @returns An object with the device's `name`, `displayName`, `manufacturer`, `model`, `isOnline` and `isVirtual`
+     * @returns An object with the values of the device's properties of the same names
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {name: string, displayName: string, manufacturer: string, model: string, isOnline: boolean, isVirtual: boolean};
 
     /**
      * A unique identifier for this device object.
@@ -7047,14 +8579,14 @@ declare namespace hs.mouse {
      * @param includeInternal When `true`, built-in pointing devices (e.g. the MacBook built-in trackpad) are included. Defaults to `false`.
      * @returns The number of attached mouse devices.
      */
-    function count(includeInternal: boolean): number;
+    function count(includeInternal?: boolean): number;
 
     /**
      * Returns the product names of all mouse devices currently attached to the system.
      * @param includeInternal When `true`, built-in pointing devices are included. Defaults to `false`.
      * @returns An array of product name strings.
      */
-    function names(includeInternal: boolean): string[];
+    function names(includeInternal?: boolean): string[];
 
     /**
      * Returns the current mouse tracking speed (acceleration level).
@@ -7084,7 +8616,7 @@ declare namespace hs.mouse {
     /**
      * Returns the name of the cursor type currently set by this application.
      * @remarks This reflects the cursor set by the Hammerspoon process. If another application
-     * @returns A string such as `"arrow"`, `"iBeam"`, `"crosshair"`, `"pointingHand"`,
+     * @returns A string such as `"arrow"`, `"iBeam"`, `"crosshair"`, `"pointingHand"`, `"openHand"`, `"closedHand"`, `"resizeLeft"`, `"resizeRight"`, `"resizeLeftRight"`, `"resizeUp"`, `"resizeDown"`, `"resizeUpDown"`, `"operationNotAllowed"`, `"dragLink"`, `"dragCopy"`, `"contextualMenu"`, `"iBeamCursorForVerticalLayout"`, or `"unknown"`.
      */
     function currentCursorType(): string;
 
@@ -7111,28 +8643,57 @@ declare namespace hs.mqtt {
      * `mqtt://` (TCP, port 1883), `mqtts://` (TLS, port 8883), `ws://` (WebSocket, port 80) or
      * `wss://` (WebSocket over TLS, port 443). A URL may include a port, a username and password
      * (`mqtt://user:pass@host`), and for WebSockets a path (defaults to `/mqtt`).
-     *
-     * Options (all optional, and overriding anything given in the URL):
-     *  - `port`: the broker's port
-     *  - `clientID`: the MQTT client identifier. Defaults to `"hammerspoon-"` followed by eight random characters. Brokers disconnect an existing client when another connects with the same identifier
-     *  - `username`, `password`: credentials for the broker
-     *  - `tls`: `true` to connect with TLS
-     *  - `websocket`: `true` to connect over a WebSocket, and `websocketPath` for its path
-     *  - `version`: the MQTT version, `"3.1.1"` (the default) or `"5"`
-     *  - `keepAlive`: seconds between keep-alive pings. Defaults to `60`
-     *  - `connectTimeout`: seconds to wait for the broker to accept the connection. Defaults to `10`
-     *  - `timeout`: seconds to wait for the broker to acknowledge a `subscribe()`, an `unsubscribe()`, or a `publish()` with QoS 1 or 2, before its Promise rejects. Defaults to `5`
-     *  - `cleanSession`: `false` to ask the broker to keep the client's subscriptions and queued messages while it's disconnected. Defaults to `true`
-     *  - `will`: `{topic, payload, qos, retain}`, a message the broker publishes if the client disconnects without calling `disconnect()`
-     *  - `reconnectInterval`: seconds to wait before trying to reconnect when the connection is lost, retrying until `disconnect()` is called. While the network is unavailable, the client waits for it to return instead. Defaults to `0`, which doesn't reconnect
-     *  - `caCertificate`: the CA certificate to trust for the broker instead of the system's, e.g. for a self-signed certificate: the path of a DER or PEM file, or `"keychain:<name>"` for the certificates with that name in your keychain. Without it, the broker's certificate must be trusted by macOS, which includes CA certificates you've added to your keychain and marked as trusted
-     *  - `clientCertificate`: the path of a PKCS#12 (.p12) file with a certificate and private key to identify the client, and `clientCertificatePassword` for its password
-     *  - `allowUntrustedCertificates`: `true` to accept any certificate from the broker. This makes the connection insecure, so use `caCertificate` instead if you can
      * @param server The broker's host name or URL
-     * @param options Connection options
+     * @param options Connection options, which override anything given in the URL
      * @returns A new `HSMQTTClient`, or `null` if the server or options are invalid (the reason is logged to the Console)
      */
-    function create(server: string, options?: {port?: number, clientID?: string, username?: string, password?: string, tls?: boolean, websocket?: boolean, websocketPath?: string, version?: "3.1.1" | "5", keepAlive?: number, connectTimeout?: number, timeout?: number, cleanSession?: boolean, will?: {topic: string, payload?: string, qos?: 0 | 1 | 2, retain?: boolean}, reconnectInterval?: number, caCertificate?: string, clientCertificate?: string, clientCertificatePassword?: string, allowUntrustedCertificates?: boolean}): HSMQTTClient | null;
+    function create(server: string, options?: {
+        /** The broker's port */
+        port?: number;
+        /** The MQTT client identifier. Defaults to `"hammerspoon-"` followed by eight random characters. Brokers disconnect an existing client when another connects with the same identifier */
+        clientID?: string;
+        /** The username for the broker */
+        username?: string;
+        /** The password for the broker */
+        password?: string;
+        /** `true` to connect with TLS */
+        tls?: boolean;
+        /** `true` to connect over a WebSocket */
+        websocket?: boolean;
+        /** The WebSocket's path. Defaults to `/mqtt` */
+        websocketPath?: string;
+        /** The MQTT version. Defaults to `"3.1.1"` */
+        version?: "3.1.1" | "5";
+        /** Seconds between keep-alive pings. Defaults to `60` */
+        keepAlive?: number;
+        /** Seconds to wait for the broker to accept the connection. Defaults to `10` */
+        connectTimeout?: number;
+        /** Seconds to wait for the broker to acknowledge a `subscribe()`, an `unsubscribe()`, or a `publish()` with QoS 1 or 2, before its Promise rejects. Defaults to `5` */
+        timeout?: number;
+        /** `false` to ask the broker to keep the client's subscriptions and queued messages while it's disconnected. Defaults to `true` */
+        cleanSession?: boolean;
+        /** A message the broker publishes if the client disconnects without calling `disconnect()` */
+        will?: {
+            /** The topic to publish it to */
+            topic: string;
+            /** The message. Defaults to an empty one */
+            payload?: string;
+            /** Its quality of service. Defaults to `0` */
+            qos?: 0 | 1 | 2;
+            /** `true` for the broker to retain it. Defaults to `false` */
+            retain?: boolean;
+        };
+        /** Seconds to wait before trying to reconnect when the connection is lost, retrying until `disconnect()` is called. While the network is unavailable, the client waits for it to return instead. Defaults to `0`, which doesn't reconnect */
+        reconnectInterval?: number;
+        /** The CA certificate to trust for the broker instead of the system's, e.g. for a self-signed certificate: the path of a DER or PEM file, or `"keychain:<name>"` for the certificates stored with `hs.keychain.importCertificate()` under that name (or else those with that name in your login keychain). Without it, the broker's certificate must be trusted by macOS, which includes CA certificates you've added to your keychain and marked as trusted */
+        caCertificate?: string;
+        /** A certificate and private key to identify the client: the path of a PKCS#12 (.p12) file, or `"keychain:<name>"` for the identity stored with `hs.keychain.importIdentity()` under that name (or else the one in your login keychain whose certificate has that name) */
+        clientCertificate?: string;
+        /** The password for a `clientCertificate` file */
+        clientCertificatePassword?: string;
+        /** `true` to accept any certificate from the broker. This makes the connection insecure, so use `caCertificate` instead if you can */
+        allowUntrustedCertificates?: boolean;
+    } | null): HSMQTTClient | null;
 
 }
 
@@ -7261,11 +8822,20 @@ declare class HSMQTTClient {
 declare namespace hs.network {
     /**
      * Returns all network interfaces present on this system.
-     *
-     * Each object contains `name` (string), `isLoopback` (boolean), `isUp` (boolean), and `isRunning` (boolean). A `displayName` string is included when the system provides a human-readable label for the interface (e.g. `"Wi-Fi"` or `"Ethernet"`).
-     * @returns An array of objects describing each network interface.
+     * @returns The network interfaces
      */
-    function interfaces(): Record<string, any>[];
+    function interfaces(): {
+        /** The interface's BSD name, e.g. `"en0"` */
+        name: string;
+        /** A human-readable label for the interface, e.g. `"Wi-Fi"` or `"Ethernet"`, if the system provides one */
+        displayName?: string;
+        /** Whether it's a loopback interface */
+        isLoopback: boolean;
+        /** Whether the interface is up */
+        isUp: boolean;
+        /** Whether the interface is running */
+        isRunning: boolean;
+    }[];
 
     /**
      * Returns the name of the primary network interface, i.e. the one currently providing the default route.
@@ -7275,11 +8845,16 @@ declare namespace hs.network {
 
     /**
      * Returns all IP addresses assigned to this host.
-     *
-     * Each object contains `interface` (the BSD name of the interface), `address` (the address string), and `family` (`"ipv4"` or `"ipv6"`).
-     * @returns An array of address objects.
+     * @returns The addresses
      */
-    function addresses(): Record<string, any>[];
+    function addresses(): ({
+        /** The BSD name of the interface the address is on */
+        interface: string;
+        /** The address */
+        address: string;
+        /** The kind of address */
+        family: "ipv4" | "ipv6";
+    })[];
 
     /**
      * Returns all hostnames known for this Mac.
@@ -7357,10 +8932,10 @@ declare namespace hs.network {
      * The store holds live network configuration for the running system — interface addresses,
      * routing, DNS servers, proxy settings, VPN state, and more. Keys follow a hierarchical
      * path convention (e.g. `"State:/Network/Global/IPv4"`).
-     * @param pattern An optional regular expression that filters which keys are included.
-     * @returns A dictionary mapping key strings to their current values. Values may be
+     * @param pattern An optional regular expression that filters which keys are included. Omit or pass `null` to return all keys (equivalent to `".*"`).
+     * @returns A dictionary mapping key strings to their current values. Values may be dictionaries, arrays, strings, or numbers depending on the key.
      */
-    function configurationStore(pattern: string | null): Record<string, any>;
+    function configurationStore(pattern?: string | null): Record<string, any>;
 
     /**
      * Returns a mapping of all configured network location UUIDs to their display names.
@@ -7444,7 +9019,7 @@ declare class HSNetworkConfigurationWatcher {
      * @param pattern Pass `true` to treat each element of `keys` as a regular expression; omit or pass `false` for literal key matching.
      * @returns This watcher for chaining.
      */
-    setKeys(keys: string[], pattern: boolean): HSNetworkConfigurationWatcher;
+    setKeys(keys: string[], pattern?: boolean): HSNetworkConfigurationWatcher;
 
     /**
      * Sets the callback invoked when a watched key changes.
@@ -7686,32 +9261,8 @@ declare class HSNetworkReachability {
  * n.withdraw()
  * ```
  *
- * ## Callback response object
- *
- * The `callback` function receives a single object with these properties:
- *
- * | Property | Type | Description |
- * |----------|------|-------------|
- * | `actionIdentifier` | string | `"DEFAULT"` when the user tapped the notification body; `"DISMISS"` when dismissed (if `.customDismissAction` is set); otherwise the action's `identifier` string |
- * | `userText` | string? | Text entered in a `textInput` action; only present when applicable |
- * | `userInfo` | object | The `userInfo` object originally passed to `create()`, if any |
- * | `notificationId` | string | The notification's unique identifier |
- *
- * ## Options for `create()`
- *
- * | Key | Type | Default | Description |
- * |-----|------|---------|-------------|
- * | `title` | string | *(required)* | The bold heading line |
- * | `subtitle` | string | — | A second line shown beneath the title |
- * | `body` | string | — | The main message body |
- * | `sound` | boolean \| string | `true` | `true` = default sound, `false` = no sound, string = named `.aiff` file |
- * | `badge` | number | — | Value to show on the app icon badge |
- * | `threadIdentifier` | string | — | Groups related notifications visually in Notification Center |
- * | `userInfo` | object | `{}` | Arbitrary payload passed back to the callback |
- * | `interruptionLevel` | string | `"active"` | `"passive"`, `"active"`, or `"timeSensitive"` — controls Focus/DND behaviour (macOS 12+) |
- * | `trigger` | object | — | When to deliver the notification (see below). Omit for immediate delivery. |
- * | `actions` | array | — | Action buttons (see below) |
- * | `callback` | function | — | Invoked when the user interacts with the notification |
+ * The `callback` function receives an `HSNotificationResponse`, and `create()` takes an
+ * `HSNotificationOptions`.
  *
  * ## Triggers
  *
@@ -7731,34 +9282,22 @@ declare class HSNetworkReachability {
  * trigger: { type: "calendar", weekday: 2, hour: 9, minute: 0 }
  * ```
  * Supported component keys: `year`, `month`, `day`, `hour`, `minute`, `second`, `weekday`.
- *
- * ## Action objects
- *
- * | Key | Type | Default | Description |
- * |-----|------|---------|-------------|
- * | `identifier` | string | *(required)* | Unique identifier passed to the callback |
- * | `title` | string | *(required)* | Button label |
- * | `destructive` | boolean | `false` | Renders the title in a destructive (red) style |
- * | `foreground` | boolean | `false` | Brings Hammerspoon to the foreground when tapped |
- * | `textInput` | boolean | `false` | Converts this action to an inline text-reply button |
- * | `textInputButtonTitle` | string | `"Send"` | Label on the reply send button (requires `textInput: true`) |
- * | `textInputPlaceholder` | string | `""` | Placeholder shown in the text field (requires `textInput: true`) |
  */
 declare namespace hs.notify {
     /**
      * Display a notification immediately.
      * @param title The notification title
      * @param body The notification body text
-     * @param callback Optional function called when the user taps the notification. Receives a response object (see module docs for shape).
+     * @param callback Optional function called when the user taps the notification.
      */
-    function show(title: string, body: string, callback: (response: Record<string, any>) => void): void;
+    function show(title: string, body: string, callback?: (response: HSNotificationResponse) => void): void;
 
     /**
      * Create a richly configured notification without sending it yet.
-     * @param options A JavaScript object — see module documentation for supported keys.
+     * @param options How to configure the notification
      * @returns An `HSNotification` object. Call `.send()` on it to deliver the notification.
      */
-    function create(options: Record<string, any>): HSNotification | null;
+    function create(options: HSNotificationOptions): HSNotification | null;
 
     /**
      * Remove all delivered Hammerspoon notifications from Notification Center.
@@ -7799,6 +9338,68 @@ declare class HSNotification {
 }
 
 /**
+ * How the user interacted with a notification, passed to its callback
+ */
+interface HSNotificationResponse {
+    /** `"DEFAULT"` when the user tapped the notification body; `"DISMISS"` when dismissed (if `.customDismissAction` is set); otherwise the action's `identifier` */
+    actionIdentifier: string;
+    /** Text entered in a `textInput` action; only present when applicable */
+    userText?: string;
+    /** The `userInfo` object originally passed to `create()`, if any */
+    userInfo: Record<string, any>;
+    /** The notification's unique identifier */
+    notificationId: string;
+}
+
+/**
+ * The options for `hs.notify.create()`
+ */
+interface HSNotificationOptions {
+    /** The bold heading line */
+    title: string;
+    /** A second line shown beneath the title */
+    subtitle?: string;
+    /** The main message body */
+    body?: string;
+    /** `true` (the default) for the default sound, `false` for none, or the name of an `.aiff` file */
+    sound?: boolean | string;
+    /** Value to show on the app icon badge */
+    badge?: number;
+    /** Groups related notifications visually in Notification Center */
+    threadIdentifier?: string;
+    /** Arbitrary payload passed back to the callback */
+    userInfo?: Record<string, any>;
+    /** Controls Focus/DND behaviour. Defaults to `"active"` */
+    interruptionLevel?: "passive" | "active" | "timeSensitive";
+    /** When to deliver the notification (see the module documentation). Omit for immediate delivery */
+    trigger?: {type: "timeInterval", interval: number} | {type: "calendar", date?: Date, year?: number, month?: number, day?: number, hour?: number, minute?: number, second?: number, weekday?: number};
+    /** Action buttons */
+    actions?: HSNotificationAction[];
+    /** Invoked when the user interacts with the notification */
+    callback?: (response: HSNotificationResponse) => void;
+}
+
+/**
+ * An action button of a notification
+ */
+interface HSNotificationAction {
+    /** Unique identifier passed to the callback */
+    identifier: string;
+    /** Button label */
+    title: string;
+    /** Renders the title in a destructive (red) style. Defaults to `false` */
+    destructive?: boolean;
+    /** Brings Hammerspoon to the foreground when tapped. Defaults to `false` */
+    foreground?: boolean;
+    /** Converts this action to an inline text-reply button. Defaults to `false` */
+    textInput?: boolean;
+    /** Label on the reply send button (requires `textInput: true`). Defaults to `"Send"` */
+    textInputButtonTitle?: string;
+    /** Placeholder shown in the text field (requires `textInput: true`). Defaults to `""` */
+    textInputPlaceholder?: string;
+}
+
+/**
  * Recognize text in images using Apple's Vision framework.
  *
  * `hs.ocr` provides access to on-device text recognition without requiring
@@ -7817,25 +9418,20 @@ declare namespace hs.ocr {
      *
      * Recognition is performed on a background thread; the main thread is
      * not blocked during the operation.
-     *
-     * The optional `options` object may contain:
-     * - `recognitionLevel` (`"accurate"` | `"fast"`, default `"accurate"`):
-     *   `"accurate"` uses a larger neural network for better results;
-     *   `"fast"` trades accuracy for speed.
-     * - `minimumConfidence` (number 0–1, default `0`):
-     *   Observations whose `confidence` is below this threshold are excluded
-     *   from `result.observations` (and therefore from `result.text`).
-     * - `languages` (array of BCP-47 strings, e.g. `["en-US", "fr-FR"]`):
-     *   Hints Vision toward specific languages. Use `supportedLanguages()` to
-     *   enumerate the available codes for the current device.
-     * - `automaticallyDetectsLanguage` (boolean, default `false`):
-     *   When `true`, Vision selects recognition languages automatically.
-     *   Overrides `languages` when set.
      * @param path Absolute path to the image file.
-     * @param options Optional configuration object (see description).
+     * @param options How to recognize the text, or `null` for the defaults
      * @returns Resolves with the recognition result.
      */
-    function recognizeText(path: string, options: Record<string, any> | null): Promise<HSOCRResult>;
+    function recognizeText(path: string, options?: {
+        /** `"accurate"` (the default) uses a larger neural network for better results; `"fast"` trades accuracy for speed */
+        recognitionLevel?: "accurate" | "fast";
+        /** From 0 to 1, defaulting to `0`. Observations whose `confidence` is below this are excluded from `result.observations` (and therefore from `result.text`) */
+        minimumConfidence?: number;
+        /** BCP-47 language codes, e.g. `["en-US", "fr-FR"]`, to hint Vision toward specific languages. Use `supportedLanguages()` to enumerate the available codes for the current device */
+        languages?: string[];
+        /** When `true`, Vision selects recognition languages automatically, overriding `languages`. Defaults to `false` */
+        automaticallyDetectsLanguage?: boolean;
+    } | null): Promise<HSOCRResult>;
 
     /**
      * Returns the BCP-47 language codes supported by the Vision text recognizer
@@ -7869,7 +9465,7 @@ declare class HSOCRObservation {
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
      * @returns An object with the observation's `text`, `confidence` and `bounds`
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {text: string, confidence: number, bounds: HSRect};
 
     /**
      * The Swift type name, for JavaScript introspection.
@@ -7914,7 +9510,7 @@ declare class HSOCRResult {
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
      * @returns An object with the result's `text` and `observations`
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {text: string, observations: HSOCRObservation[]};
 
     /**
      * The Swift type name, for JavaScript introspection.
@@ -7953,13 +9549,8 @@ declare class HSOCRResult {
  * ## Async API (Promise-based)
  *
  * Every async function returns a `Promise` that **always resolves** (never rejects)
- * with an object containing three fields:
- *
- * | Field | Type | Description |
- * |-------|------|-------------|
- * | `success` | `Boolean` | `true` if the script ran without error |
- * | `result` | `any` | Parsed return value of the script, or `null` on failure |
- * | `raw` | `String` | Raw string representation of the result, or the error message on failure |
+ * with an `HSOSAScriptResult`: whether the script succeeded, its parsed result, and its raw result
+ * or error message.
  *
  * ## Parallel execution
  *
@@ -7986,6 +9577,18 @@ declare class HSOCRResult {
  *   await hs.osascript.applescript('tell application "Music" to play');
  * }
  * ```
+ *
+ * ## No user interface
+ *
+ * Scripts cannot show user interface of their own. The helper process runs in
+ * the background, so Standard Additions commands that interact with the user,
+ * such as `display dialog`, fail with the error "No user interaction allowed."
+ * (`success` is `false`). Scripts can still tell
+ * other applications to do things, including showing their own windows.
+ *
+ * To interact with the user, use Hammerspoon's own APIs instead, such as
+ * `hs.ui.dialog()`, `hs.ui.alert()`, `hs.ui.textPrompt()`, `hs.ui.filePicker()`
+ * or `hs.notify`, and pass the results to your script if needed.
  *
  * ## Sync API
  *
@@ -8054,7 +9657,7 @@ declare namespace hs.osascript {
      * @param source The AppleScript source code to compile and execute.
      * @returns A `Promise` resolving to `{ success, result, raw }`.
      */
-    function applescript(source: string): Promise<any>;
+    function applescript(source: string): Promise<HSOSAScriptResult>;
 
     /**
      * Run an OSA JavaScript source string.
@@ -8067,7 +9670,7 @@ declare namespace hs.osascript {
      * @param source The OSA JavaScript source code to compile and execute.
      * @returns A `Promise` resolving to `{ success, result, raw }`.
      */
-    function javascript(source: string): Promise<any>;
+    function javascript(source: string): Promise<HSOSAScriptResult>;
 
     /**
      * Read a file from disk and execute its contents as AppleScript.
@@ -8078,7 +9681,7 @@ declare namespace hs.osascript {
      * @param path Absolute path to the AppleScript source file.
      * @returns A `Promise` resolving to `{ success, result, raw }`.
      */
-    function applescriptFromFile(path: string): Promise<any>;
+    function applescriptFromFile(path: string): Promise<HSOSAScriptResult>;
 
     /**
      * Read a file from disk and execute its contents as OSA JavaScript.
@@ -8089,7 +9692,7 @@ declare namespace hs.osascript {
      * @param path Absolute path to the OSA JavaScript source file.
      * @returns A `Promise` resolving to `{ success, result, raw }`.
      */
-    function javascriptFromFile(path: string): Promise<any>;
+    function javascriptFromFile(path: string): Promise<HSOSAScriptResult>;
 
     /**
      * Low-level execution entry point used by the higher-level helpers.
@@ -8099,7 +9702,7 @@ declare namespace hs.osascript {
      * @param language The OSA language name — must be `"AppleScript"` or `"JavaScript"`.
      * @returns A `Promise` resolving to `{ success, result, raw }`.
      */
-    function _execute(source: string, language: string): Promise<any>;
+    function _execute(source: string, language: string): Promise<HSOSAScriptResult>;
 
     /**
      * Run an AppleScript source string synchronously.
@@ -8109,7 +9712,7 @@ declare namespace hs.osascript {
      * @param source The AppleScript source code to compile and execute.
      * @returns An object `{ success, result, raw }`, or `null` on XPC failure.
      */
-    function applescriptSync(source: string): Record<string, any> | null;
+    function applescriptSync(source: string): HSOSAScriptResult | null;
 
     /**
      * Run an OSA JavaScript source string synchronously.
@@ -8119,7 +9722,7 @@ declare namespace hs.osascript {
      * @param source The OSA JavaScript source code to compile and execute.
      * @returns An object `{ success, result, raw }`, or `null` on XPC failure.
      */
-    function javascriptSync(source: string): Record<string, any> | null;
+    function javascriptSync(source: string): HSOSAScriptResult | null;
 
     /**
      * Read a file from disk and execute its contents as AppleScript synchronously.
@@ -8129,7 +9732,7 @@ declare namespace hs.osascript {
      * @param path Absolute path to the AppleScript source file.
      * @returns An object `{ success, result, raw }`, or `null` on XPC failure.
      */
-    function applescriptSyncFromFile(path: string): Record<string, any> | null;
+    function applescriptSyncFromFile(path: string): HSOSAScriptResult | null;
 
     /**
      * Read a file from disk and execute its contents as OSA JavaScript synchronously.
@@ -8139,7 +9742,7 @@ declare namespace hs.osascript {
      * @param path Absolute path to the OSA JavaScript source file.
      * @returns An object `{ success, result, raw }`, or `null` on XPC failure.
      */
-    function javascriptSyncFromFile(path: string): Record<string, any> | null;
+    function javascriptSyncFromFile(path: string): HSOSAScriptResult | null;
 
     /**
      * Low-level synchronous execution entry point.
@@ -8152,8 +9755,20 @@ declare namespace hs.osascript {
      * @param language The OSA language name — must be `"AppleScript"` or `"JavaScript"`.
      * @returns An object `{ success, result, raw }`, or `null` on XPC failure.
      */
-    function _executeSync(source: string, language: string): Record<string, any> | null;
+    function _executeSync(source: string, language: string): HSOSAScriptResult | null;
 
+}
+
+/**
+ * The outcome of running a script
+ */
+interface HSOSAScriptResult {
+    /** `true` if the script ran without error */
+    success: boolean;
+    /** Parsed return value of the script, or `null` on failure */
+    result: any;
+    /** Raw string representation of the result, or the error message on failure */
+    raw: string;
 }
 
 /**
@@ -8285,9 +9900,22 @@ declare namespace hs.pasteboard {
 
     /**
      * Read a URL from the pasteboard
+     *
+     * If several URLs are on the pasteboard, this returns the first; use `readURLs()` for all of them.
+     * As with `readURLs()`, file-reference URLs (`file:///.file/id=...`) are resolved to file-path
+     * URLs (`file:///...`) when possible.
      * @returns The URL as a string, or null if not available
      */
     function readURL(): string | null;
+
+    /**
+     * Read all URLs from the pasteboard (for example, multiple files copied in Finder).
+     *
+     * File-reference URLs (`file:///.file/id=...`) are resolved to standard file-path URLs
+     * (`file:///...`) when possible.
+     * @returns An array of URL strings, or an empty array if no URLs are available
+     */
+    function readURLs(): string[];
 
     /**
      * Read an image from the pasteboard
@@ -8302,6 +9930,39 @@ declare namespace hs.pasteboard {
      * @returns A base64-encoded string, or null if the type is not available
      */
     function readData(uti: string): string | null;
+
+    /**
+     * Read raw bytes for a specific UTI type as a `Uint8Array`.
+     *
+     * This is the binary counterpart to `readData()`, avoiding base64 encoding overhead when
+     * working with images, PDFs, or SQLite BLOBs.
+     * @param uti A UTI type string (e.g. `"public.png"`, `"com.adobe.pdf"`)
+     * @returns The raw bytes for the UTI, or null if the type is not available
+     */
+    function readBytes(uti: string): Uint8Array | null;
+
+    /**
+     * Read all items currently on the pasteboard with their UTI representations as `Uint8Array`s.
+     *
+     * Unlike the single-value readers, this preserves per-item boundaries (for example, multiple
+     * files copied in Finder appear as separate objects in the returned array, each carrying its
+     * own `"public.file-url"` payload).
+     *
+     * Reading every representation can be slow and use a lot of memory: apps often provide some
+     * formats only on request, so reading them makes the app that copied the data produce each one.
+     * Pass `options.types` to read only the UTIs you need, skipping large or unwanted
+     * representations (such as `"com.apple.webarchive"` or dynamic `"dyn.*"` types).
+     *
+     * Items with none of the requested types are left out of the returned array. If `options` is an
+     * array, or `options.types` isn't an array of strings, nothing is read and a warning is logged to
+     * the Console; unknown options are ignored with a warning.
+     * @param options Which representations to read
+     * @returns Array of item objects mapping UTI strings to raw bytes
+     */
+    function readItems(options?: {
+        /** The UTIs to read. When omitted, every UTI on every item is read. */
+        types?: string[];
+    } | null): Array<Record<string, Uint8Array>>;
 
     /**
      * Write plain text to the pasteboard, replacing all current contents
@@ -8332,6 +9993,17 @@ declare namespace hs.pasteboard {
     function writeURL(url: string): boolean;
 
     /**
+     * Write one or more URLs to the pasteboard atomically, replacing all current contents.
+     *
+     * Writing file URLs via `writeURLs()` uses AppKit's `NSURL` pasteboard representation so
+     * Finder and other apps receive proper file references and sandbox extensions when pasting
+     * multiple copied files.
+     * @param urls Array of URL strings (each must have a scheme, e.g. `"file:///..."` or `"https://..."`)
+     * @returns true if the write succeeded
+     */
+    function writeURLs(urls: string[]): boolean;
+
+    /**
      * Write an image to the pasteboard, replacing all current contents
      * @param image An HSImage to write
      * @returns true if the write succeeded
@@ -8348,13 +10020,48 @@ declare namespace hs.pasteboard {
     function writeData(base64: string, uti: string): boolean;
 
     /**
-     * Write multiple type representations to the pasteboard atomically, replacing all current contents.
-     * Keys must be UTI type strings; values must be strings. This is how you provide both a plain-text
-     * fallback and a richer representation (such as HTML) in a single clipboard operation.
-     * @param representations A JavaScript object whose keys are UTI strings and values are strings
+     * Write raw bytes for a specific UTI type, replacing all current contents.
+     *
+     * This is the binary counterpart to `writeData()`, accepting a `Uint8Array`, any other typed
+     * array, or an `ArrayBuffer`.
+     * @param bytes The raw bytes to write
+     * @param uti A UTI type string (e.g. `"public.png"`, `"com.adobe.pdf"`)
      * @returns true if the write succeeded
      */
-    function writeObjects(representations: Record<string, any>): boolean;
+    function writeBytes(bytes: Uint8Array | ArrayBuffer, uti: string): boolean;
+
+    /**
+     * Write multiple type representations for a single item to the pasteboard atomically, replacing
+     * all current contents.
+     *
+     * Keys must be UTI type strings; values may be strings or binary data (`Uint8Array`, typed
+     * array, or `ArrayBuffer`). This is how you provide both a plain-text fallback and richer or
+     * binary representations in a single clipboard operation. Values of any other type are skipped,
+     * with a warning in the Console.
+     * @param representations A JavaScript object mapping UTI strings to strings or raw bytes
+     * @returns true if the write succeeded
+     */
+    function writeObjects(representations: Record<string, string | Uint8Array | ArrayBuffer>): boolean;
+
+    /**
+     * Write one or more pasteboard items atomically, replacing all current contents.
+     *
+     * Each element of `items` is an object mapping UTI type strings to either strings or binary
+     * data (`Uint8Array`, typed array, or `ArrayBuffer`), matching the shape returned by
+     * `readItems()`. Use this to restore multi-item clipboard contents (such as multiple copied
+     * files) or arbitrary multi-UTI binary payloads without losing fidelity.
+     *
+     * An item whose only key is `"public.file-url"` is written as a file URL, the same way
+     * `writeURLs()` writes it. Items with other representations as well are written as raw data.
+     * Either way, sandboxed apps that paste a `"public.file-url"` can open the file, so a Finder
+     * copy saved with `readItems()` can be restored with `writeItems()` and pasted as files.
+     *
+     * If any item isn't an object with at least one string or binary value, nothing is written.
+     * Within an item, values that aren't strings or binary data are skipped, with a warning in the Console.
+     * @param items Array of item objects mapping UTI strings to strings or raw bytes
+     * @returns true if the write succeeded
+     */
+    function writeItems(items: Array<Record<string, string | Uint8Array | ArrayBuffer>>): boolean;
 
     /**
      * Get all UTI type strings currently on the pasteboard, across all items
@@ -8521,6 +10228,49 @@ declare namespace hs.permissions {
      */
     function requestBluetooth(): Promise<boolean>;
 
+    /**
+     * Check if the app has full access to calendar events, which `hs.eventkit` needs.
+     * @returns true if permission is granted, false otherwise
+     */
+    function checkCalendars(): boolean;
+
+    /**
+     * Request full access to calendar events (shows the system dialog if the user has not yet decided)
+     * @returns A Promise that resolves to true if granted, false if denied
+     */
+    function requestCalendars(): Promise<boolean>;
+
+    /**
+     * Check if the app has full access to reminders, which `hs.eventkit`'s reminder methods need.
+     * @returns true if permission is granted, false otherwise
+     */
+    function checkReminders(): boolean;
+
+    /**
+     * Request full access to reminders (shows the system dialog if the user has not yet decided)
+     * @returns A Promise that resolves to true if granted, false if denied
+     */
+    function requestReminders(): Promise<boolean>;
+
+    /**
+     * Check if the app may speak with the Personal Voices the user has created, which `hs.speech` can then use.
+     *
+     * Personal Voice is an accessibility feature that creates a synthesized voice that sounds like the user. Voices are created in
+     * **System Settings → Accessibility → Personal Voice**.
+     * @returns true if permission is granted, false otherwise (including on a Mac that doesn't support Personal Voice)
+     */
+    function checkPersonalVoice(): boolean;
+
+    /**
+     * Request permission to speak with the user's Personal Voices (shows the system dialog if the user has not yet decided).
+     *
+     * The dialog only appears if "Allow applications to use your Personal Voice" is turned on in
+     * **System Settings → Accessibility → Personal Voice**; otherwise the Promise resolves to false.
+     * Once granted, the user's Personal Voices are listed by `hs.speech.voices()`, with `isPersonalVoice` set.
+     * @returns A Promise that resolves to true if granted, false if denied or unsupported
+     */
+    function requestPersonalVoice(): Promise<boolean>;
+
 }
 
 /**
@@ -8619,7 +10369,7 @@ declare namespace hs.power {
      *
      * Creates an IOKit power assertion that stops macOS from allowing the specified
      * type of sleep. Call `allowSleep` with the same type to release the assertion.
-     * @param type The sleep type to prevent. One of: `"display"` (prevent display
+     * @param type The sleep type to prevent. One of: `"display"` (prevent display idle sleep), `"systemIdle"` (prevent system idle sleep), `"system"` (prevent all system sleep, including from power button or lid close).
      * @returns `true` if the assertion was created successfully.
      */
     function preventSleep(type: string): boolean;
@@ -8647,9 +10397,16 @@ declare namespace hs.power {
 
     /**
      * Returns the active power management assertions from all processes on the system.
-     * @returns An array of objects with `pid` (number), `name` (string), and `type` (string) properties.
+     * @returns The assertions
      */
-    function currentAssertions(): Record<string, any>[];
+    function currentAssertions(): {
+        /** The process that holds the assertion */
+        pid: number;
+        /** The assertion's name, if it has one */
+        name?: string;
+        /** The kind of assertion, e.g. `"PreventUserIdleDisplaySleep"` */
+        type?: string;
+    }[];
 
     /**
      * Puts the system to sleep immediately.
@@ -8671,28 +10428,44 @@ declare namespace hs.power {
 
     /**
      * Returns a snapshot of all available battery information, or `null` if no battery is present.
-     *
-     * The returned object contains (values may be `null` if unavailable on the current hardware):
-     * - `percentage` — charge level 0–100
-     * - `isCharging` — whether charging
-     * - `isCharged` — whether fully charged
-     * - `source` — `"ac"`, `"battery"`, `"ups"`, or `"unknown"`
-     * - `health` — health string, e.g. `"Good"`
-     * - `healthCondition` — health condition detail, or `null`
-     * - `cycleCount` — charge cycle count
-     * - `capacity` — current capacity in mAh
-     * - `maxCapacity` — current maximum capacity in mAh
-     * - `designCapacity` — original design capacity in mAh
-     * - `voltage` — voltage in millivolts
-     * - `amperage` — current in milliamps (negative when discharging)
-     * - `watts` — power in watts (negative when discharging)
-     * - `temperature` — temperature in °C
-     * - `timeRemaining` — estimated minutes remaining, or `null` if calculating
-     * - `timeToFullCharge` — estimated minutes to full charge, or `null` if not applicable
-     * - `serial` — battery serial number
-     * @returns An object with battery fields, or `null` if no battery is present.
+     * @returns The battery's information, or `null` if no battery is present. Values are `null` if unavailable on the current hardware
      */
-    function batteryInfo(): Record<string, any> | null;
+    function batteryInfo(): {
+        /** Charge level 0–100, or `-1` if unknown */
+        percentage: number;
+        /** Whether it's charging */
+        isCharging: boolean;
+        /** Whether it's fully charged */
+        isCharged: boolean;
+        /** What the Mac is running on */
+        source: "ac" | "battery" | "ups" | "unknown";
+        /** Health string, e.g. `"Good"`, or `"Unknown"` */
+        health: string;
+        /** Health condition detail */
+        healthCondition: string | null;
+        /** Charge cycle count */
+        cycleCount: number | null;
+        /** Current capacity in mAh */
+        capacity: number | null;
+        /** Current maximum capacity in mAh */
+        maxCapacity: number | null;
+        /** Original design capacity in mAh */
+        designCapacity: number | null;
+        /** Voltage in millivolts */
+        voltage: number | null;
+        /** Current in milliamps (negative when discharging) */
+        amperage: number | null;
+        /** Power in watts (negative when discharging) */
+        watts: number | null;
+        /** Temperature in °C */
+        temperature: number | null;
+        /** Estimated minutes remaining, or `null` if calculating */
+        timeRemaining: number | null;
+        /** Estimated minutes to full charge, or `null` if not applicable */
+        timeToFullCharge: number | null;
+        /** Battery serial number */
+        serial: string | null;
+    } | null;
 
     /**
      * Register a listener for system power/session events, or battery state changes.
@@ -8914,20 +10687,20 @@ declare namespace hs.screen {
      * The names Mission Control shows for each space, such as "Desktop 2" or "Safari". This
      * opens Mission Control briefly to read them, and needs Accessibility permission. For a
      * desktop's number without opening Mission Control, use `HSSpace.desktopNumber`.
-     * @returns A Promise that resolves to an object mapping
+     * @returns A Promise that resolves to an object mapping each space's ID to its name, or rejects with the reason they couldn't be read
      */
     function missionControlNames(): Promise<Record<string, string>>;
 
     /**
      * Opens Mission Control, and keeps it open until `closeMissionControl()`, even across other
      * Spaces operations that use it. Needs Accessibility permission.
-     * @returns A Promise that resolves once Mission Control is fully open, or
+     * @returns A Promise that resolves once Mission Control is fully open, or rejects with the reason it couldn't be opened
      */
     function openMissionControl(): Promise<void>;
 
     /**
      * Closes Mission Control, if it's open. Needs Accessibility permission.
-     * @returns A Promise that resolves once Mission Control has fully closed,
+     * @returns A Promise that resolves once Mission Control has fully closed, or rejects with the reason it couldn't be closed
      */
     function closeMissionControl(): Promise<void>;
 
@@ -9122,7 +10895,7 @@ declare class HSScreen {
     /**
      * Adds a desktop to the end of this screen's spaces, by opening Mission Control and
      * clicking its add button. Needs Accessibility permission.
-     * @returns A Promise that resolves to the new desktop, or rejects with
+     * @returns A Promise that resolves to the new desktop, or rejects with the reason it couldn't be added
      */
     addSpace(): Promise<HSSpace>;
 
@@ -9130,9 +10903,9 @@ declare class HSScreen {
      * Returns a plain object describing this screen, for JSON serialisation
      *
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-     * @returns An object with the screen's `id`, `name`, `uuid`, `frame`, `fullFrame`, `position`, `mode` and `rotation`
+     * @returns An object with the values of the screen's properties of the same names
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {id: number, name: string, uuid: string, frame: HSRect, fullFrame: HSRect, position: HSPoint, mode: HSScreenMode, rotation: number};
 
     /**
      * Unique display identifier (matches `CGDirectDisplayID`).
@@ -9166,17 +10939,13 @@ declare class HSScreen {
 
     /**
      * The currently active display mode.
-     *
-     * An object with keys: `width`, `height`, `scale`, `frequency`.
      */
-    readonly mode: Record<string, any>;
+    readonly mode: HSScreenMode;
 
     /**
      * All display modes supported by this screen.
-     *
-     * Each element has keys: `width`, `height`, `scale`, `frequency`.
      */
-    readonly availableModes: Record<string, any>[];
+    readonly availableModes: HSScreenMode[];
 
     /**
      * The current screen rotation in degrees (0, 90, 180, or 270).
@@ -9243,7 +11012,7 @@ declare class HSSpace {
     /**
      * Switches this space's screen to this space, by opening Mission Control and clicking it.
      * Needs Accessibility permission.
-     * @returns A Promise that resolves once the screen is showing this space
+     * @returns A Promise that resolves once the screen is showing this space and Mission Control has closed, or rejects with the reason it couldn't switch
      */
     goto(): Promise<void>;
 
@@ -9253,15 +11022,15 @@ declare class HSSpace {
      *
      * Only desktops can be removed - not fullscreen spaces - and macOS won't remove a screen's
      * only desktop, or the desktop the screen is currently showing.
-     * @returns A Promise that resolves once the desktop has gone, or rejects
+     * @returns A Promise that resolves once the desktop has gone, or rejects with the reason it couldn't be removed
      */
     remove(): Promise<void>;
 
     /**
      * A summary of the space, for `JSON.stringify()` and the Console
-     * @returns An object with the space's `id`, `uuid`, `type`, `screen` (its UUID),
+     * @returns An object with the values of the space's properties of the same names, except `screen`, which is the UUID of its screen
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {id: number, uuid: string | null, type: "desktop" | "fullscreen" | "unknown" | null, screen: string | null, desktopNumber: number | null, isCurrent: boolean, isFocused: boolean};
 
     /**
      * The space's ID. macOS assigns these, and they last until the space is removed, so a
@@ -9318,6 +11087,20 @@ declare class HSSpace {
      */
     readonly isFocused: boolean;
 
+}
+
+/**
+ * A display mode of a screen
+ */
+interface HSScreenMode {
+    /** The width in points */
+    width: number;
+    /** The height in points */
+    height: number;
+    /** Pixels per point, e.g. `2` for a Retina mode */
+    scale: number;
+    /** The refresh rate in Hz, or `0` if the display doesn't report one */
+    frequency: number;
 }
 
 /**
@@ -9379,7 +11162,7 @@ declare namespace hs.serial {
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "added" | "removed", listener: (port: object) => void): void;
+    function off(event: "added" | "removed", listener: (port: {name: string, path: string}) => void): void;
 
     /**
      * Register a listener that fires at most once for a serial port event.
@@ -9387,7 +11170,7 @@ declare namespace hs.serial {
      * @param listener Called the next time a matching event occurs, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "added" | "removed", listener: (port: object) => void): void;
+    function once(event: "added" | "removed", listener: (port: {name: string, path: string}) => void): void;
 
 }
 
@@ -9718,23 +11501,23 @@ declare namespace hs.shortcuts {
     /**
      * Returns an array of all available shortcuts.
      *
-     * Each entry is a plain object with the following keys:
-     *
-     * | Key | Type | Description |
-     * |-----|------|-------------|
-     * | `name` | `string` | The display name of the shortcut |
-     * | `id` | `string` | A UUID uniquely identifying the shortcut |
-     * | `acceptsInput` | `boolean` | Whether the shortcut expects input when run |
-     * | `actionCount` | `number` | How many actions the shortcut contains |
-     *
      * The shortcuts are read from Shortcuts Events, so Hammerspoon needs the Automation
      * permission for it; macOS asks the first time. An empty array means there are no
      * shortcuts: when they can't be read (the permission is denied, or nobody answers its
      * prompt within 2 minutes), `list()` throws instead.
-     * @returns An array of shortcut descriptor objects.
+     * @returns The shortcuts
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function list(): Record<string, any>[];
+    function list(): {
+        /** The display name of the shortcut */
+        name: string;
+        /** A UUID uniquely identifying the shortcut */
+        id: string;
+        /** Whether the shortcut expects input when run */
+        acceptsInput: boolean;
+        /** How many actions the shortcut contains */
+        actionCount: number;
+    }[];
 
     /**
      * Runs a Shortcuts shortcut by name and returns any output.
@@ -9981,11 +11764,12 @@ declare class HSSocket {
 
     /**
      * Makes the next `listen()` use TLS, presenting a certificate and private key (an identity)
-     * from the keychain. The identity is found by its certificate's name, as Keychain Access
-     * shows it (usually the certificate's common name). If no identity has that name, `listen()`
-     * reports an error instead of listening without encryption.
-     * @remarks macOS may ask for permission to use the private key the first time a client connects TLS isn't supported on Unix domain sockets, so `listenUnix()` reports an error if this has been called
-     * @param name The name of the certificate, e.g. `"myhost.local"`.
+     * from the keychain: one stored with `hs.keychain.importIdentity()` under `name`, or else one
+     * in your login keychain whose certificate is called `name`, as Keychain Access shows it
+     * (usually the certificate's common name). If there's no such identity, `listen()` reports an
+     * error instead of listening without encryption.
+     * @remarks For an identity in your login keychain, macOS may ask for permission to use the private key the first time a client connects TLS isn't supported on Unix domain sockets, so `listenUnix()` reports an error if this has been called
+     * @param name The name of the identity, e.g. `"myhost.local"`.
      * @returns The socket, for chaining.
      */
     enableServerTLSFromKeychain(name: string): HSSocket;
@@ -10524,6 +12308,207 @@ declare class HSSound {
 }
 
 /**
+ * Speak text aloud with the system's text-to-speech voices, and send announcements to VoiceOver.
+ *
+ * `hs.speech.speak()` queues speech on a shared speaker, so quick messages are spoken one after
+ * another rather than over each other. Call `hs.speech.stop()` to silence it and clear the queue.
+ * For independent queues with their own voice and rate, create speakers with `hs.speech.create()`.
+ *
+ * Voices, including enhanced and premium ones, are downloaded in
+ * **System Settings → Accessibility → Spoken Content → System Voice → Manage Voices**.
+ * Personal Voices, which sound like the user, are listed and can be spoken with once
+ * `hs.permissions.requestPersonalVoice()` has been granted.
+ *
+ * ## Quick start
+ *
+ * ```js
+ * hs.speech.speak("Hello from Hammerspoon")
+ *
+ * // Wait for speech to finish
+ * hs.speech.speak("Battery low").then(finished => console.log("Done: " + finished))
+ *
+ * // Interrupt whatever is being said
+ * hs.speech.stop()
+ * hs.speech.speak("Urgent message")
+ *
+ * // If VoiceOver is running, have it speak in the user's VoiceOver voice
+ * if (hs.speech.isVoiceOverRunning) hs.speech.announce("Build finished")
+ * ```
+ */
+declare namespace hs.speech {
+    /**
+     * Queues text to be spoken by the shared speaker. Speech queued by earlier calls is spoken first.
+     * @remarks Queued speech is spoken to the end even if you don't keep the returned Promise
+     * @param text The text to speak.
+     * @param options How to speak this text.
+     * @returns Resolves to `true` when the text has been spoken, or `false` if it was interrupted by `stop()`. Rejects if an option is invalid, such as an unknown voice
+     */
+    function speak(text: string, options?: HSSpeechOptions): Promise<boolean>;
+
+    /**
+     * Stops the shared speaker immediately, discarding any queued speech.
+     * The Promises of the interrupted utterances resolve to `false`.
+     */
+    function stop(): void;
+
+    /**
+     * Creates a speaker, with its own queue of speech and its own voice, rate, pitch and volume.
+     * Each speaker speaks independently, so several can talk at once.
+     * @returns A new `HSSpeaker`.
+     */
+    function create(): HSSpeaker;
+
+    /**
+     * The text-to-speech voices installed on this Mac, sorted by language and name.
+     * The user's Personal Voices are only included once `hs.permissions.requestPersonalVoice()` has been granted.
+     * @param language A BCP-47 language code, or a language prefix such as `"en"`, to list only the voices for that language.
+     * @returns The installed voices.
+     */
+    function voices(language?: string | null): HSSpeechVoice[];
+
+    /**
+     * The system's default voice for a language.
+     * @param language A BCP-47 language code, e.g. `"de-DE"`. Defaults to the user's current language.
+     * @returns The default voice, or `null` if no voice is installed for that language.
+     */
+    function defaultVoice(language?: string | null): HSSpeechVoice | null;
+
+    /**
+     * Asks VoiceOver to speak an announcement, using the user's VoiceOver voice and settings.
+     * Does nothing if VoiceOver isn't running.
+     * @param text The text to announce.
+     * @param interrupt If `true`, the announcement interrupts whatever VoiceOver is saying. Defaults to `false`.
+     */
+    function announce(text: string, interrupt?: boolean): void;
+
+    /**
+     * Whether the shared speaker is speaking, paused or has speech queued.
+     */
+    const isSpeaking: boolean;
+
+    /**
+     * Whether VoiceOver is running.
+     */
+    const isVoiceOverRunning: boolean;
+
+}
+
+/**
+ * A text-to-speech speaker, with its own queue of speech. Create one with `hs.speech.create()`.
+ *
+ * Text passed to `speak()` is queued, and spoken after anything already queued. The `voice`,
+ * `rate`, `pitch` and `volume` properties apply to speech queued after they are set, and can be
+ * overridden for a single utterance with `speak()`'s options.
+ */
+declare class HSSpeaker {
+    /**
+     * Queues text to be spoken. Speech queued by earlier calls is spoken first.
+     * @remarks A speaker with speech queued keeps speaking even if you don't keep a reference to it
+     * @param text The text to speak.
+     * @param options How to speak this text, overriding the speaker's properties.
+     * @returns Resolves to `true` when the text has been spoken, or `false` if it was interrupted by `stop()`. Rejects if an option is invalid, such as an unknown voice
+     */
+    speak(text: string, options?: HSSpeechOptions): Promise<boolean>;
+
+    /**
+     * Stops speaking immediately, discarding any queued speech.
+     * The Promises of the interrupted utterances resolve to `false`.
+     * @returns This speaker, for chaining.
+     */
+    stop(): HSSpeaker;
+
+    /**
+     * Pauses speech, which can be continued with `resume()`. Queued speech stays queued.
+     * @param atWordBoundary If `true`, finishes the current word before pausing. Defaults to `false`, which pauses immediately.
+     * @returns This speaker, for chaining.
+     */
+    pause(atWordBoundary?: boolean): HSSpeaker;
+
+    /**
+     * Continues speech paused by `pause()`.
+     * @returns This speaker, for chaining.
+     */
+    resume(): HSSpeaker;
+
+    /**
+     * A unique identifier for this speaker.
+     */
+    readonly identifier: string;
+
+    /**
+     * The identifier of the voice this speaker uses, or `null` for the system's default voice.
+     * Assign a voice's identifier or name (see `hs.speech.voices()`) to change it, or `null` to go back to the default. An unknown voice is ignored, and logged.
+     */
+    voice: string | null;
+
+    /**
+     * The speaking rate, from `0.0` (slowest) to `1.0` (fastest). Defaults to `0.5`, the normal rate.
+     */
+    rate: number;
+
+    /**
+     * The pitch multiplier, from `0.5` to `2.0`. Defaults to `1.0`.
+     */
+    pitch: number;
+
+    /**
+     * The volume, from `0.0` (silent) to `1.0` (full volume). Defaults to `1.0`.
+     */
+    volume: number;
+
+    /**
+     * Whether this speaker is speaking, paused or has speech queued.
+     */
+    readonly isSpeaking: boolean;
+
+    /**
+     * Whether this speaker has been paused with `pause()`.
+     */
+    readonly isPaused: boolean;
+
+}
+
+/**
+ * How an utterance is spoken. Every field is optional; a speaker's own properties are used for any that are missing
+ */
+interface HSSpeechOptions {
+    /** The identifier or name of a voice, e.g. `"com.apple.voice.compact.en-US.Samantha"` or `"Samantha"`. See `hs.speech.voices()` */
+    voice?: string;
+    /** A BCP-47 language code, e.g. `"fr-FR"`. Speaks with the system's default voice for that language. Ignored if `voice` is given */
+    language?: string;
+    /** The speaking rate, from `0.0` (slowest) to `1.0` (fastest). `0.5` is the normal rate */
+    rate?: number;
+    /** The pitch multiplier, from `0.5` to `2.0`. `1.0` is the normal pitch */
+    pitch?: number;
+    /** The volume, from `0.0` (silent) to `1.0` (full volume) */
+    volume?: number;
+    /** Seconds to wait before speaking this utterance */
+    preDelay?: number;
+    /** Seconds to wait after speaking this utterance, before the next one */
+    postDelay?: number;
+}
+
+/**
+ * A text-to-speech voice installed on this Mac
+ */
+interface HSSpeechVoice {
+    /** The voice's unique identifier, which can be passed as the `voice` option */
+    identifier: string;
+    /** The voice's display name, e.g. `"Samantha"` */
+    name: string;
+    /** The voice's BCP-47 language code, e.g. `"en-US"` */
+    language: string;
+    /** The voice's quality. Enhanced and premium voices are larger downloads */
+    quality: "default" | "enhanced" | "premium";
+    /** The voice's gender */
+    gender: "male" | "female" | "unspecified";
+    /** Whether this is a Personal Voice the user created. See `hs.permissions.requestPersonalVoice()` */
+    isPersonalVoice: boolean;
+    /** Whether this is a novelty voice, such as `"Bells"` or `"Zarvox"` */
+    isNoveltyVoice: boolean;
+}
+
+/**
  * Load, install and update Spoons - packaged, reusable pieces of configuration.
  *
  * Spoons live in the `Spoons` directory inside your config directory. Every Spoon you load is
@@ -10550,7 +12535,8 @@ declare class HSSound {
  */
 declare namespace hs.spoons {
     /**
-     * Load an installed Spoon by name. A Spoon must contain a well-formed `spoon.json` (with
+     * Load an installed Spoon by name, or a Spoon from any directory with the `path` option. A
+     * Spoon must contain a well-formed `spoon.json` (with
      * non-empty `name`, `author`, `version`, and `description` fields) and an `init.js`, or
      * loading fails with an exception. `init.js` is loaded through the same `require()` used for
      * the rest of your config, so it can itself `require()` further files from within the
@@ -10570,14 +12556,40 @@ declare namespace hs.spoons {
      * since the same cached object is returned each time - write it to be safe to call more
      * than once, or do one-time setup at `init.js`'s top level instead.
      *
-     * The exception's `code` is `ENOTINSTALLED` if there's no such Spoon, `EINVALIDARG` if the name
-     * can't be a Spoon's, or `EINVALIDSPOON` if the Spoon is malformed. An exception thrown by the
-     * Spoon's own code is passed on as it is.
-     * @param name The Spoon's name, matching its directory name under `Spoons/`
+     * If the object has a `bindings` object (its actions, keyed by name), it's given a generic
+     * `bindHotkeys(mapping)` before `init()` runs, which binds the hotkeys in `mapping` (e.g.
+     * `{ show: [["cmd", "alt"], "g"] }`) to those actions, and an `unbindHotkeys(actions)` that
+     * unbinds them again. These replace any `bindHotkeys()` and `unbindHotkeys()` the Spoon
+     * exports itself. A Spoon without `bindings` keeps its own, if it has them. See the Spoons
+     * guide for the details.
+     *
+     * If the object has a `shutdown()` method, it's called (with `this` bound to the object) just
+     * before your config is torn down, with `"reload"` or `"quit"`, as `hs.onShutdown` is. Loaded
+     * Spoons are shut down newest first, after `hs.onShutdown`.
+     *
+     * `path` is for developing a Spoon: it loads the Spoon straight from that directory (such as
+     * a `.spoon2` bundle in your own checkout of its repository), instead of from `Spoons/`, so
+     * reloading your config picks up your changes. Nothing is installed or copied, and a Spoon
+     * of the same name that's installed is ignored. A warning is logged each time, so a config
+     * that still points at a development copy doesn't go unnoticed.
+     *
+     * A Spoon whose `spoon.json` has a `minimumHSVersion` isn't loaded by an older Hammerspoon 2
+     * (see `hs.appinfo.version`): `init.js` isn't run, and `load()` throws, naming both versions.
+     *
+     * The exception's `code` is `ENOTINSTALLED` if there's no such Spoon, `ENOTFOUND` if `path`
+     * isn't a directory, `EINVALIDARG` if the name can't be a Spoon's or an option is malformed,
+     * `EINVALIDSPOON` if the Spoon is malformed, or `EVERSION` if it needs a newer Hammerspoon 2.
+     * An exception thrown by the Spoon's own code is
+     * passed on as it is.
+     * @param name The Spoon's name, matching its directory name under `Spoons/`. It's also the name it's stored under on `hs.spoons`.
+     * @param options Where to load the Spoon from
      * @returns Whatever the Spoon's `init.js` assigned to `module.exports`
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function load(name: string): Object;
+    function load(name: string, options?: {
+        /** A directory to load the Spoon from instead of `Spoons/`. A relative path is relative to your config directory, and `~` is your home directory. */
+        path?: string;
+    } | null): Object;
 
     /**
      * Download a Spoon and install it into the `Spoons` directory. It isn't loaded: call
@@ -10592,24 +12604,42 @@ declare namespace hs.spoons {
      * `EINTEGRITY` (the download didn't match `sha256`), `EINVALIDSPOON`, `EEXISTS`, or `EIO` (for
      * anything else, such as failing to write the Spoon to disk).
      * @param name The name of the Spoon to install
-     * @param options `source` is a GitHub repository (`"owner/repo"` or its `https://github.com/...` URL) or the `https://` URL of a zip file. `ref` is a branch, tag or commit to install from (GitHub only; the default branch if omitted). `sha256` is the expected SHA-256 of the download. `force: true` replaces a Spoon that's already installed, rather than failing.
+     * @param options Where to install the Spoon from
      * @returns Resolves with the installed Spoon's details
      */
-    function install(name: string, options: {source: string, ref?: string, sha256?: string, force?: boolean}): Promise<{name: string, version: string, author: string, description: string, source: string, ref: string | null, commit: string | null}>;
+    function install(name: string, options: {
+        /** A GitHub repository (`"owner/repo"` or its `https://github.com/...` URL) or the `https://` URL of a zip file */
+        source: string;
+        /** A branch, tag or commit to install from (GitHub only; the default branch if omitted) */
+        ref?: string;
+        /** The expected SHA-256 of the download */
+        sha256?: string;
+        /** `true` replaces a Spoon that's already installed, rather than failing */
+        force?: boolean;
+    } | null): Promise<{name: string, version: string, author: string, description: string, source: string, ref: string | null, commit: string | null}>;
 
     /**
      * List the Spoons that can be installed from a source, without installing anything.
      * @param source A GitHub repository (`"owner/repo"` or its `https://github.com/...` URL) or the `https://` URL of a zip file
-     * @param options As for `install()`
+     * @param options Where to look, as for `install()`
      * @returns Resolves with the Spoons found
      */
-    function available(source: string, options?: {ref?: string, sha256?: string}): Promise<{name: string, version: string, author: string, description: string}[]>;
+    function available(source: string, options?: {
+        /** A branch, tag or commit to look in (GitHub only; the default branch if omitted) */
+        ref?: string;
+        /** The expected SHA-256 of the download */
+        sha256?: string;
+    } | null): Promise<{name: string, version: string, author: string, description: string}[]>;
 
     /**
      * Update an installed Spoon: download it again from where it was installed from (the same
      * source, ref and URL), and reinstall it if its version has changed. A Spoon installed from
      * a pinned tag, commit or versioned URL doesn't change; install the newer one with
      * `install(name, { ..., force: true })` instead.
+     *
+     * Only the files on disk change. If the Spoon is already loaded, it keeps running its old
+     * version until your config is reloaded, which calls the old version's `shutdown()` (if it
+     * has one) and then loads the new one.
      *
      * Besides the codes `install()` uses, the Promise rejects with `ENOTINSTALLED`, `ENOSOURCE`
      * for a Spoon that wasn't installed by `install()` (or was since replaced some other way, such
@@ -10619,6 +12649,22 @@ declare namespace hs.spoons {
      * @returns Resolves with true if the Spoon was updated, or false if it was already up to date
      */
     function update(name: string): Promise<boolean>;
+
+    /**
+     * Update every installed Spoon, as `update()` does, logging each one to the Console as it's
+     * done, and then a summary. Spoons installed from the same source share one download, and
+     * different sources are downloaded one at a time. Spoons installed some other way than by
+     * `install()` (such as by opening a `.spoon2` file) are skipped, since there's nowhere to
+     * update them from. A Spoon that fails to update doesn't stop the others. `isUpdating` is
+     * true until they've all finished.
+     *
+     * Typing `hs.spoons.updateAll()` into the Console is enough: the updates start straight away,
+     * and their progress is logged there. The returned Promise is for code that wants the
+     * results. It never rejects: a Spoon that couldn't be updated has a status of `"failed"`, and
+     * an `error` with the code and message `update()` would have rejected with.
+     * @returns Resolves with what happened to each installed Spoon, sorted by name
+     */
+    function updateAll(): Promise<{name: string, status: "updated" | "upToDate" | "skipped" | "failed", error: {code: string, message: string} | null}[]>;
 
     /**
      * Remove an installed Spoon. If it's already loaded, it keeps running until your config is
@@ -10646,6 +12692,11 @@ declare namespace hs.spoons {
      * `fn`, or after the returned Promise resolves. An installed Spoon is never updated by `use()`:
      * call `hs.spoons.update()` for that.
      *
+     * `path` loads the Spoon from a directory of your own instead, as `hs.spoons.load()` does, for
+     * developing a Spoon: nothing is installed, and an installed copy is ignored. It takes precedence
+     * over `source`, `ref` and `sha256`, which are ignored while it's given, so a config can keep its
+     * `source` for everyone else and add `path` while you work on the Spoon.
+     *
      * Configuration is applied after the Spoon is loaded (and its `init()` has run), in this order:
      * each property of `config` is set on the Spoon's object, exactly as if you'd assigned it
      * yourself, `hotkeys` is passed to its `bindHotkeys()` method, `fn` is called with the Spoon,
@@ -10655,10 +12706,35 @@ declare namespace hs.spoons {
      * `ENOTINSTALLED` if the Spoon isn't installed and no `source` was given, or the error thrown by
      * loading or configuring the Spoon.
      * @param name The name of the Spoon
-     * @param options `source`, `ref` and `sha256` say where to install the Spoon from, as for `hs.spoons.install()`. `config` holds properties to set on the Spoon's object; which ones it reads is up to the Spoon. `hotkeys` is passed to the Spoon's `bindHotkeys()`, or `"default"` passes its `defaultHotkeys`. `fn` is called with the Spoon after it's configured. `start: true` calls its `start()`. `disable: true` does nothing at all, which is easier than commenting the call out.
+     * @param options How to install, load and configure the Spoon
      * @returns Resolves with the Spoon once it's loaded and configured, or null if `disable` is true
      */
-    function use(name: string, options: {source?: string, ref?: string, sha256?: string, config?: Record<string, any>, hotkeys?: Record<string, any> | "default", fn?: (spoon: Object) => void, start?: boolean, disable?: boolean}): Promise<Object | null>;
+    function use(name: string, options?: {
+        /** Where to install the Spoon from if it isn't installed, as for `hs.spoons.install()` */
+        source?: string;
+        /** The branch, tag or commit to install from, as for `hs.spoons.install()` */
+        ref?: string;
+        /** The expected SHA-256 of the download, as for `hs.spoons.install()` */
+        sha256?: string;
+        /** A directory to load the Spoon from instead (relative to your config directory), as for `hs.spoons.load()`. Takes precedence over `source`, `ref` and `sha256` */
+        path?: string;
+        /** Properties to set on the Spoon's object; which ones it reads is up to the Spoon */
+        config?: Record<string, any>;
+        /** Passed to the Spoon's `bindHotkeys()`, or `"default"` passes its `defaultHotkeys` */
+        hotkeys?: Record<string, any> | "default";
+        /** Called with the Spoon after it's configured */
+        fn?: (spoon: Object) => void;
+        /** `true` calls the Spoon's `start()` last */
+        start?: boolean;
+        /** `true` does nothing at all, which is easier than commenting the call out */
+        disable?: boolean;
+    }): Promise<Object | null>;
+
+    /**
+     * Whether `update()` or `updateAll()` is running. It stays true for the whole of an
+     * `updateAll()`.
+     */
+    const isUpdating: boolean;
 
 }
 
@@ -10759,7 +12835,7 @@ declare namespace hs.spotlight {
      * @param callback A function called with lifecycle event name and optional update data
      * @returns The `HSSpotlightQuery` object (use to stop the search early)
      */
-    function search(predicate: string, callback: (event: string, update?: Record<string, any>) => void): HSSpotlightQuery;
+    function search(predicate: string, callback: (event: "didStart" | "inProgress" | "didFinish" | "didUpdate", update?: {added: HSSpotlightItem[], changed: HSSpotlightItem[], removed: HSSpotlightItem[]}) => void): HSSpotlightQuery;
 
     /**
      * Predefined search scope constants for use with `HSSpotlightQuery.setScopes()`.
@@ -10934,14 +13010,10 @@ declare class HSSpotlightQuery {
 
     /**
      * Sets sort descriptors that control the order of results.
-     *
-     * Pass an array of objects, each with:
-     * - `attribute` (string): a `kMDItem*` key to sort on
-     * - `ascending` (boolean): `true` for ascending order (optional, defaults to `true`)
-     * @param descriptors An array of sort descriptor objects
+     * @param descriptors The sort descriptors, in order of precedence: each a `kMDItem*` key to sort on, and whether to sort in ascending order (the default)
      * @returns this query, for chaining
      */
-    setSortDescriptors(descriptors: Record<string, any>[]): HSSpotlightQuery;
+    setSortDescriptors(descriptors: {attribute: string, ascending?: boolean}[]): HSSpotlightQuery;
 
     /**
      * Sets the attributes by which results will be grouped.
@@ -10974,7 +13046,7 @@ declare class HSSpotlightQuery {
      * @param fn Called with lifecycle event name and optional update data containing added/changed/removed item arrays
      * @returns this query, for chaining
      */
-    setCallback(fn: (event: string, update?: Record<string, any>) => void): HSSpotlightQuery;
+    setCallback(fn: (event: "didStart" | "inProgress" | "didFinish" | "didUpdate", update?: {added: HSSpotlightItem[], changed: HSSpotlightItem[], removed: HSSpotlightItem[]}) => void): HSSpotlightQuery;
 
     /**
      * Starts the query.
@@ -11015,14 +13087,15 @@ declare class HSSpotlightQuery {
     /**
      * Returns aggregate value-list summaries for attributes set via `setValueListAttributes()`.
      *
-     * Each entry is a plain object with:
-     * - `attribute` (string): the attribute name
-     * - `values` (array): objects with `value` and `count` keys for each distinct value
-     *
      * Returns an empty array if `setValueListAttributes()` was not called.
-     * @returns An array of summary objects
+     * @returns The summaries
      */
-    valueLists(): Record<string, any>[];
+    valueLists(): {
+        /** The attribute name */
+        attribute: string;
+        /** Each distinct value of the attribute, and how many results have it */
+        values: {value: any, count: number}[];
+    }[];
 
     /**
      * A unique identifier for this query object (UUID string).
@@ -11260,30 +13333,30 @@ declare namespace hs.task {
      * Create a new task
      * @param launchPath The full path to the executable to run
      * @param arguments An array of arguments to pass to the executable
-     * @param onTermination Optional callback called when the task terminates with exit code and reason
+     * @param onTermination Optional callback called when the task terminates with exit code and reason. If the program could not be started, exitReason is "launchFailed", exitCode is -1, and error describes why
      * @param environment Optional dictionary of environment variables for the task
      * @param onOutput Optional callback called when the task produces output; stream is "stdout" or "stderr"
      * @returns A task object. Call start() to begin execution.
      */
-    function create(launchPath: string, arguments: string[], onTermination: ((exitCode: number, exitReason: string) => void) | null, environment: Record<string, string> | null, onOutput: ((stream: string, data: string) => void) | null): HSTask;
+    function create(launchPath: string, arguments: string[], onTermination?: ((exitCode: number, exitReason: string, error?: string) => void) | null, environment?: Record<string, string> | null, onOutput?: ((stream: string, data: string) => void) | null): HSTask;
 
     /**
      * Create and run a task asynchronously
      * @param launchPath - Full path to the executable
      * @param args - Array of arguments
      * @param options - Options object or legacy callback
-     * @param legacyStreamCallback - Legacy streaming callback (optional)
-     * @returns The task's result
+     * @param legacyStreamCallback - Legacy streaming callback
+     * @returns The task's result. If the task exits with a non-zero status or is killed by a signal, the promise rejects with an Error that also has the result's exitCode, stdout, stderr and reason. If the program could not be started, the promise rejects with an Error whose reason is "launchFailed"
      */
-    function runAsync(launchPath: string, args: string[], options: Object|Function, legacyStreamCallback: Function): Promise<{exitCode: number, stdout: string, stderr: string}>;
+    function runAsync(launchPath: string, args: string[], options?: Object|Function, legacyStreamCallback?: Function): Promise<{exitCode: number, stdout: string, stderr: string}>;
 
     /**
      * Run a shell command asynchronously
      * @param command - Shell command to execute
-     * @param options - Options (same as run)
+     * @param options - Options (same as `hs.task.runAsync()`)
      * @returns The command's result
      */
-    function shell(command: string, options: Object): Promise<{exitCode: number, stdout: string, stderr: string}>;
+    function shell(command: string, options?: Object): Promise<{exitCode: number, stdout: string, stderr: string}>;
 
     /**
      * Run multiple tasks in parallel
@@ -11354,12 +13427,14 @@ declare class HSTask {
 
     /**
      * Write data to the task's stdin
+     * @remarks The data is written in the background, in the order `sendInput()` was called, so a large write doesn't block Hammerspoon while the task reads it. It has no effect before the task has started, after it has finished, or after `closeInput()`.
      * @param data The string data to write
      */
     sendInput(data: string): void;
 
     /**
      * Close the task's stdin
+     * @remarks Any data passed to `sendInput()` is still written before stdin is closed.
      */
     closeInput(): void;
 
@@ -11395,7 +13470,7 @@ declare class HSTask {
 
     /**
      * The termination reason
-     * @remarks Returns a string describing why the task terminated, or nil if still running
+     * @remarks Returns a string describing why the task terminated, or nil if still running: "exit" if the task exited, "uncaughtSignal" if a signal killed it, or "launchFailed" if its program could not be started
      */
     readonly terminationReason: string | null;
 
@@ -11432,6 +13507,13 @@ declare class TaskBuilder {
      * @returns This builder, for chaining
      */
     onOutput(callback: Function): TaskBuilder;
+
+    /**
+     * Set text to write to the task's standard input when it is run with run(). A task made with build() has to be given its input with sendInput() and closeInput() after start(), so build() throws if this has been set
+     * @param input - Text to write to standard input
+     * @returns This builder, for chaining
+     */
+    withInput(input: string): TaskBuilder;
 
     /**
      * Build and run the task
@@ -11703,7 +13785,7 @@ declare class HSTranslationSession {
     /**
      * Translate a string from the session's source language to its target language.
      * @param text The text to translate.
-     * @returns A Promise resolving to the translated string,
+     * @returns A Promise resolving to the translated string, or rejecting with an error message if translation fails.
      */
     translate(text: string): Promise<string>;
 
@@ -11981,10 +14063,14 @@ declare namespace hs.ui {
      *
      * Creates a borderless window that can contain custom UI elements built using a declarative,
      * SwiftUI-like syntax with shapes, text, and layout containers.
-     * @param dict Dictionary with keys: `x`, `y`, `w`, `h` (all numbers)
+     *
+     * The window is placed in the same screen coordinates as `hs.screen` and `hs.window`:
+     * `y = 0` is the top of the primary screen, and `y` increases downward. Like `hs.window`'s
+     * `frame`, the rect is the whole window, including its title bar if it has one.
+     * @param rect The window's frame: an HSRect (e.g. a screen's `frame`) or a dictionary with keys `x`, `y`, `w`, `h` (all numbers)
      * @returns An `HSUIWindow` object for chaining
      */
-    function window(dict: Record<string, any>): HSUIWindow;
+    function window(rect: HSRect | {x: number, y: number, w: number, h: number}): HSUIWindow;
 
     /**
      * Create a temporary on-screen alert
@@ -12287,7 +14373,7 @@ declare class HSUIWindow {
 
     /**
      * Add a text element
-     * @param content The text to display — a plain JS string for static text,
+     * @param content The text to display — a plain JS string for static text, or an `HSString` object (from `hs.ui.string()`) for reactive text
      * @returns Self for chaining (apply modifiers like `font()`, `foregroundColor()`)
      */
     text(content: string | HSString): HSUIWindow;
@@ -12312,8 +14398,8 @@ declare class HSUIWindow {
 
     /**
      * Add a button element
-     * @param label The button label — a plain JS string for static text,
-     * @returns Self for chaining (apply `.fill()`, `.cornerRadius()`, `.font()`,
+     * @param label The button label — a plain JS string for static text, or an `HSString` object (from `hs.ui.string()`) for reactive text
+     * @returns Self for chaining (apply `.fill()`, `.cornerRadius()`, `.font()`, `.foregroundColor()`, `.frame()`, `.onClick()` etc.)
      */
     button(label: string | HSString): HSUIWindow;
 
@@ -12387,10 +14473,10 @@ declare class HSUIWindow {
 
     /**
      * Set the frame (size) of an element
-     * @param dict Dictionary with `w` and/or `h` (can be numbers or percentage strings like "50%")
+     * @param dict The width and/or height, each a number of points or a percentage string like "50%"
      * @returns Self for chaining
      */
-    frame(dict: Record<string, any>): HSUIWindow;
+    frame(dict: {w?: number | string, h?: number | string}): HSUIWindow;
 
     /**
      * Set the opacity of an element
@@ -12504,10 +14590,10 @@ declare class HSUIAlert {
      * When a position is set, the alert is shown at those coordinates and will not
      * be stacked with other alerts. Coordinates are in points from the top-left of
      * the visible screen area (below the menu bar), with y increasing downward.
-     * @param dict Dictionary with `x` and `y` coordinates
+     * @param dict The alert's position
      * @returns Self for chaining
      */
-    position(dict: Record<string, any>): HSUIAlert;
+    position(dict: {x: number, y: number}): HSUIAlert;
 
     /**
      * Show the alert
@@ -13230,9 +15316,9 @@ declare namespace hs.urlevent {
 declare namespace hs.usb {
     /**
      * Returns all currently attached USB devices.
-     * @returns An array of objects describing each attached USB device. Each object has `productName` (string), `vendorName` (string), `productID` (number), and `vendorID` (number). `serialNumber` (string) and `locationID` (number) are included when available.
+     * @returns The attached USB devices
      */
-    function attachedDevices(): Record<string, any>[];
+    function attachedDevices(): HSUSBDevice[];
 
     /**
      * Register a listener for USB device connection and disconnection events.
@@ -13240,14 +15326,14 @@ declare namespace hs.usb {
      * @param listener Called when a matching device event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "added" | "removed", listener: (device: {productName: string, vendorName: string, productID: number, vendorID: number, serialNumber?: string, locationID?: number}) => void): void;
+    function on(event: "added" | "removed", listener: (device: HSUSBDevice) => void): void;
 
     /**
      * Remove a previously registered USB device event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "added" | "removed", listener: (device: object) => void): void;
+    function off(event: "added" | "removed", listener: (device: HSUSBDevice) => void): void;
 
     /**
      * Register a listener that fires at most once for a USB device event.
@@ -13255,8 +15341,26 @@ declare namespace hs.usb {
      * @param listener Called the next time a matching device event occurs, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "added" | "removed", listener: (device: object) => void): void;
+    function once(event: "added" | "removed", listener: (device: HSUSBDevice) => void): void;
 
+}
+
+/**
+ * An attached USB device
+ */
+interface HSUSBDevice {
+    /** The device's product name, or `""` if it doesn't have one */
+    productName: string;
+    /** The device's manufacturer, or `""` if it doesn't have one */
+    vendorName: string;
+    /** The USB product ID */
+    productID: number;
+    /** The USB vendor ID */
+    vendorID: number;
+    /** The device's serial number, if it has one */
+    serialNumber?: string;
+    /** Where the device is attached, if known */
+    locationID?: number;
 }
 
 /**
@@ -13375,9 +15479,42 @@ declare namespace hs.wifi {
      * `active` reports whether the interface is in use, and does not need Location Services
      * authorization, so it's a way to check that Wi-Fi is connected without that permission.
      * @param interface the interface name as returned by `interfaces()`; omit for the system's default Wi-Fi interface
-     * @returns a table with keys `interface, active, power, ssid, bssid, security, interfaceMode, activePHYMode, rssi, noise, transmitRate, transmitPower, countryCode, hardwareAddress, wlanChannel, supportedChannels`; or null if the interface doesn't exist. `ssid`/`bssid`/`countryCode`/`wlanChannel` may be absent without Location Services authorization.
+     * @returns The interface's details, or null if the interface doesn't exist. `ssid`/`bssid`/`countryCode`/`wlanChannel` may be absent without Location Services authorization
      */
-    function interfaceDetails(interface?: string | null): Record<string, any> | null;
+    function interfaceDetails(interface?: string | null): {
+        /** The interface's name */
+        interface?: string;
+        /** Whether the interface is in use */
+        active: boolean;
+        /** Whether the interface is powered on */
+        power: boolean;
+        /** The name of the network it's on */
+        ssid?: string;
+        /** The MAC address of the access point it's using */
+        bssid?: string;
+        /** The security of the network it's on */
+        security: string;
+        /** e.g. `"Station"` */
+        interfaceMode: string;
+        /** e.g. `"AX"` for 802.11ax */
+        activePHYMode: string;
+        /** Signal strength in dBm */
+        rssi: number;
+        /** Noise in dBm */
+        noise: number;
+        /** The transmit rate, in Mbps */
+        transmitRate: number;
+        /** The transmit power, in mW */
+        transmitPower: number;
+        /** The country code the interface is using */
+        countryCode?: string;
+        /** The interface's MAC address */
+        hardwareAddress?: string;
+        /** The channel it's on */
+        wlanChannel?: HSWifiChannel;
+        /** The channels the interface supports */
+        supportedChannels: HSWifiChannel[];
+    } | null;
 
     /**
      * Returns the networks an interface found in its most recent scan, without starting a new scan.
@@ -13386,9 +15523,9 @@ declare namespace hs.wifi {
      * scan cache, so polling it in a long-running configuration can grow Hammerspoon's memory use. Use
      * `scanNetworks()` for a fresh scan, or `on('scanCacheUpdated', ...)` to learn when the cache changes.
      * @param interface the interface name as returned by `interfaces()`; omit for the system's default Wi-Fi interface
-     * @returns an array of network tables, with the same keys as `scanNetworks()`; or null if the interface doesn't exist
+     * @returns The networks, or null if the interface doesn't exist
      */
-    function cachedScanResults(interface?: string | null): Record<string, any>[] | null;
+    function cachedScanResults(interface?: string | null): HSWifiNetwork[] | null;
 
     /**
      * Returns an interface's configuration: its remembered network profiles and administrator settings.
@@ -13396,9 +15533,20 @@ declare namespace hs.wifi {
      * Avoid calling this frequently: macOS leaks memory on every call, so polling this function in a
      * long-running configuration grows Hammerspoon's memory use.
      * @param interface the interface name as returned by `interfaces()`; omit for the system's default Wi-Fi interface
-     * @returns a table with keys `rememberJoinedNetworks, requireAdministratorForAssociation, requireAdministratorForIBSSMode, requireAdministratorForPower, networkProfiles`, where `networkProfiles` is an array of tables with keys `ssid, security`; or null if the interface doesn't exist. Profile `ssid`s may be absent without Location Services authorization.
+     * @returns The interface's configuration, or null if the interface doesn't exist
      */
-    function configuration(interface?: string | null): Record<string, any> | null;
+    function configuration(interface?: string | null): {
+        /** Whether networks the interface joins are remembered */
+        rememberJoinedNetworks: boolean;
+        /** Whether changing networks needs an administrator */
+        requireAdministratorForAssociation: boolean;
+        /** Whether creating an ad-hoc network needs an administrator */
+        requireAdministratorForIBSSMode: boolean;
+        /** Whether turning Wi-Fi on or off needs an administrator */
+        requireAdministratorForPower: boolean;
+        /** The remembered networks. Their `ssid` may be absent without Location Services authorization */
+        networkProfiles: {ssid?: string, security: string}[];
+    } | null;
 
     /**
      * Returns the SSID of the network currently joined on an interface.
@@ -13437,9 +15585,9 @@ declare namespace hs.wifi {
      *
      * This can take a few seconds; it runs off the main thread so it does not block the app.
      * @param interface the interface name as returned by `interfaces()`; omit for the system's default Wi-Fi interface
-     * @returns A Promise that resolves to an array of network tables, each with keys `ssid, bssid, rssi, noise, ibss, countryCode, beaconInterval, security, phyModes, wlanChannel, informationElementData`; or rejects if the interface doesn't exist or the scan fails. `bssid`/`countryCode` may be absent without Location Services authorization. `informationElementData` is raw beacon/probe-response data returned as an array of byte values (0-255) rather than a string, since it can contain sequences that are unsafe to render as text.
+     * @returns A Promise that resolves to the networks found, or rejects if the interface doesn't exist or the scan fails
      */
-    function scanNetworks(interface?: string | null): Promise<object[]>;
+    function scanNetworks(interface?: string | null): Promise<HSWifiNetwork[]>;
 
     /**
      * Register a listener for a Wi-Fi interface event.
@@ -13447,17 +15595,17 @@ declare namespace hs.wifi {
      *  - `"ssidChange"`, `"bssidChange"`, `"countryCodeChange"`, `"linkChange"`, `"modeChange"`, `"powerChange"`, `"scanCacheUpdated"`: `interface: string`
      *  - `"linkQualityChange"`: `interface: string`, `rssi: number`, `transmitRate: number`
      * @param event The event to listen for
-     * @param listener Called with an info dictionary describing the event; see the keys listed above
+     * @param listener Called with an info object describing the event; see the keys listed above
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: Record<string, any>) => void): void;
+    function on(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
 
     /**
      * Remove a previously registered Wi-Fi event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: Record<string, any>) => void): void;
+    function off(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
 
     /**
      * Register a listener that fires at most once for a Wi-Fi interface event.
@@ -13465,8 +15613,48 @@ declare namespace hs.wifi {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: Record<string, any>) => void): void;
+    function once(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
 
+}
+
+/**
+ * A Wi-Fi channel
+ */
+interface HSWifiChannel {
+    /** The channel's band */
+    band: "2GHz" | "5GHz" | "6GHz" | "unknown";
+    /** The channel number */
+    number: number;
+    /** The channel's width */
+    width: "20MHz" | "40MHz" | "80MHz" | "160MHz" | "unknown";
+}
+
+/**
+ * A Wi-Fi network found by a scan
+ */
+interface HSWifiNetwork {
+    /** The network's name. Absent for a hidden network */
+    ssid?: string;
+    /** The access point's MAC address. Absent without Location Services authorization */
+    bssid?: string;
+    /** Signal strength in dBm */
+    rssi: number;
+    /** Noise in dBm */
+    noise: number;
+    /** Whether it's an ad-hoc (IBSS) network */
+    ibss: boolean;
+    /** The network's country code. Absent without Location Services authorization */
+    countryCode?: string;
+    /** The beacon interval, in milliseconds */
+    beaconInterval: number;
+    /** The kinds of security the network supports */
+    security: string[];
+    /** The PHY modes the network supports, e.g. `"AX"` for 802.11ax */
+    phyModes: string[];
+    /** The network's channel */
+    wlanChannel: HSWifiChannel;
+    /** The raw beacon/probe-response data, as byte values (0-255) rather than a string, since it can contain sequences that are unsafe to render as text */
+    informationElementData: number[];
 }
 
 /**
@@ -13475,9 +15663,33 @@ declare namespace hs.wifi {
 declare namespace hs.window {
     /**
      * Get the currently focused window
+     *
+     * This is the window with keyboard focus, which isn't always a window of `hs.application.frontmost()`:
+     * panels that take focus without activating their app (such as Spotlight's search panel) are returned too.
      * @returns The focused window, or nil if none
      */
     function focusedWindow(): HSWindow | null;
+
+    /**
+     * Get the frontmost window
+     *
+     * This is the focused window or, if no window has focus (for example when the desktop is clicked, or the
+     * active application has no windows open), the window in front of all the others, from `orderedWindows()`.
+     * @returns The frontmost window, or nil if there are no windows
+     */
+    function frontmostWindow(): HSWindow | null;
+
+    /**
+     * Get the window with the given ID
+     *
+     * This is much faster than searching `allWindows()` for the ID, because it only asks the
+     * application that owns the window for its windows. Like `allWindows()`, this can find
+     * minimized windows, windows of hidden applications, and windows in native fullscreen and on
+     * other Spaces, with the same limitation.
+     * @param id The window's ID (see the `id` property on `hs.window` objects)
+     * @returns The window, or null if there is no window with that ID
+     */
+    function forID(id: number): HSWindow | null;
 
     /**
      * Get all windows from all applications
@@ -13523,8 +15735,13 @@ declare namespace hs.window {
     function windowAtPoint(point: HSPoint): HSWindow | null;
 
     /**
-     * Get ordered windows (front to back)
-     * @returns An array of windows in z-order
+     * Get the windows on screen, ordered front to back
+     *
+     * The order is the WindowServer's stacking order across all displays, so the first window is
+     * the one in front of all the others, whichever application owns it. Only windows on the
+     * currently visible Space(s) are included: minimized windows, windows of hidden applications
+     * and windows on other Spaces have no place in the stacking order, so use `allWindows()` for those.
+     * @returns An array of windows in z-order, frontmost first
      */
     function orderedWindows(): HSWindow[];
 
@@ -13553,7 +15770,7 @@ declare namespace hs.window {
      * those from `HSSpace.windowIDs()`.
      * @param id The window's ID
      * @param space The desktop to move the window to
-     * @returns A Promise that resolves once the window is on that space, or
+     * @returns A Promise that resolves once the window is on that space, or rejects with the reason it couldn't be moved
      */
     function moveToSpaceForID(id: number, space: HSSpace): Promise<void>;
 
@@ -13624,7 +15841,7 @@ declare class HSWindow {
      * Only windows on a desktop can be moved, and only to a desktop - not to or from a
      * fullscreen space. Windows set to appear on every space can't be moved either.
      * @param space The desktop to move the window to
-     * @returns A Promise that resolves once the window is on that space, or
+     * @returns A Promise that resolves once the window is on that space, or rejects with the reason it couldn't be moved
      */
     moveToSpace(space: HSSpace): Promise<void>;
 
@@ -13632,12 +15849,13 @@ declare class HSWindow {
      * Focus this window
      *
      * The window becomes its application's main window, and the application is brought to the front
-     * with only this window raised. The application's other windows keep their place in the stacking order.
+     * with only this window raised. The application's other windows keep their place in the stacking order,
+     * including those on other displays.
      *
      * The application finishes coming to the front after this returns, and some applications then bring
      * a different window forward, so this makes the window main again 0.3 seconds later. That is skipped
      * if another of the application's windows has been chosen in the meantime, or if `focus()` is called again.
-     * @returns true if the window was made main and its application was brought to the front. The window
+     * @returns true if the window was made main and its application was brought to the front. The window may not be the focused window yet; check `hs.window.focusedWindow()` after a short delay if it matters.
      */
     focus(): boolean;
 
@@ -13685,6 +15903,126 @@ declare class HSWindow {
     centerOnScreen(): void;
 
     /**
+     * The windows to the right of this one, nearest first
+     *
+     * Windows straight ahead are preferred to nearer windows off to the side.
+     * @param options How to choose the windows
+     * @returns The windows to the right of this one, nearest first
+     */
+    windowsToEast(options?: {
+        /** The windows to choose from, e.g. those allowed by a window filter. Defaults to every window on screen. Windows that aren't on screen are always ignored */
+        windows?: HSWindow[];
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of this window */
+        strict?: boolean;
+    } | null): HSWindow[];
+
+    /**
+     * Focuses the nearest window to the right of this one
+     * @param options How to choose the windows
+     * @returns `true` if a window was focused, `false` if there was none to focus
+     */
+    focusWindowEast(options?: {
+        /** The windows to choose from, e.g. those allowed by a window filter. Defaults to every window on screen. Windows that aren't on screen are always ignored */
+        windows?: HSWindow[];
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of this window */
+        strict?: boolean;
+    } | null): boolean;
+
+    /**
+     * The windows to the left of this one, nearest first
+     *
+     * Windows straight ahead are preferred to nearer windows off to the side.
+     * @param options How to choose the windows
+     * @returns The windows to the left of this one, nearest first
+     */
+    windowsToWest(options?: {
+        /** The windows to choose from, e.g. those allowed by a window filter. Defaults to every window on screen. Windows that aren't on screen are always ignored */
+        windows?: HSWindow[];
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of this window */
+        strict?: boolean;
+    } | null): HSWindow[];
+
+    /**
+     * Focuses the nearest window to the left of this one
+     * @param options How to choose the windows
+     * @returns `true` if a window was focused, `false` if there was none to focus
+     */
+    focusWindowWest(options?: {
+        /** The windows to choose from, e.g. those allowed by a window filter. Defaults to every window on screen. Windows that aren't on screen are always ignored */
+        windows?: HSWindow[];
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of this window */
+        strict?: boolean;
+    } | null): boolean;
+
+    /**
+     * The windows above this one, nearest first
+     *
+     * Windows straight ahead are preferred to nearer windows off to the side.
+     * @param options How to choose the windows
+     * @returns The windows above this one, nearest first
+     */
+    windowsToNorth(options?: {
+        /** The windows to choose from, e.g. those allowed by a window filter. Defaults to every window on screen. Windows that aren't on screen are always ignored */
+        windows?: HSWindow[];
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of this window */
+        strict?: boolean;
+    } | null): HSWindow[];
+
+    /**
+     * Focuses the nearest window above this one
+     * @param options How to choose the windows
+     * @returns `true` if a window was focused, `false` if there was none to focus
+     */
+    focusWindowNorth(options?: {
+        /** The windows to choose from, e.g. those allowed by a window filter. Defaults to every window on screen. Windows that aren't on screen are always ignored */
+        windows?: HSWindow[];
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of this window */
+        strict?: boolean;
+    } | null): boolean;
+
+    /**
+     * The windows below this one, nearest first
+     *
+     * Windows straight ahead are preferred to nearer windows off to the side.
+     * @param options How to choose the windows
+     * @returns The windows below this one, nearest first
+     */
+    windowsToSouth(options?: {
+        /** The windows to choose from, e.g. those allowed by a window filter. Defaults to every window on screen. Windows that aren't on screen are always ignored */
+        windows?: HSWindow[];
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of this window */
+        strict?: boolean;
+    } | null): HSWindow[];
+
+    /**
+     * Focuses the nearest window below this one
+     * @param options How to choose the windows
+     * @returns `true` if a window was focused, `false` if there was none to focus
+     */
+    focusWindowSouth(options?: {
+        /** The windows to choose from, e.g. those allowed by a window filter. Defaults to every window on screen. Windows that aren't on screen are always ignored */
+        windows?: HSWindow[];
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of this window */
+        strict?: boolean;
+    } | null): boolean;
+
+    /**
      * Capture the current on-screen contents of this window as an image.
      *
      * Requires **Screen Recording** permission.
@@ -13703,9 +16041,9 @@ declare class HSWindow {
      * Returns a plain object describing this window, for JSON serialisation
      *
      * `JSON.stringify()` calls this automatically, so you rarely need to call it yourself.
-     * @returns An object with the window's `id`, `pid`, `title`, `application` (the owning app's title), `frame`, `isMinimized`, `isFullscreen` and `isStandard`. Values that can't be read are `null`
+     * @returns An object with the values of the window's properties of the same names, except `application`, which is the name of the window's application. Values that can't be read are `null`
      */
-    toJSON(): Record<string, any>;
+    toJSON(): {id: number, pid: number, title: string | null, application: string | null, frame: HSRect | null, isMinimized: boolean, isFullscreen: boolean, isStandard: boolean, role: string | null, subrole: string | null};
 
     /**
      * The window's title
@@ -13749,9 +16087,33 @@ declare class HSWindow {
     isFullscreen: boolean;
 
     /**
-     * Whether the window is standard (has a titlebar)
+     * Whether the window is an ordinary window (its subrole is `AXStandardWindow`), rather than
+     * e.g. a dialog or a floating panel.
+     *
+     * macOS reports minimized windows, and every window of a hidden application, as `AXDialog`
+     * (see `subrole`). While a window is minimized or hidden, this counts it as standard if it can
+     * be minimized, which dialogs can't. A standard window that can't be minimized either, such as
+     * TextEdit's Settings window, can't be told apart from a dialog while its application is hidden,
+     * so this is `false` for it until it's shown again. This reads macOS each time and doesn't
+     * remember what a window was while it was shown; `hs.windowfilter` does.
      */
     readonly isStandard: boolean;
+
+    /**
+     * The window's accessibility role, usually `"AXWindow"`, or null if it can't be read
+     */
+    readonly role: string | null;
+
+    /**
+     * The window's accessibility subrole, which says what kind of window it is: e.g.
+     * `"AXStandardWindow"` for an ordinary window, `"AXDialog"`, `"AXSystemDialog"` or
+     * `"AXFloatingWindow"`. Null if the window has no subrole, or it can't be read.
+     *
+     * This is what macOS says right now, which for a minimized window, or any window of a hidden
+     * application, is always `"AXDialog"`. `isStandard` allows for that, and so do the rules of
+     * `hs.windowfilter`.
+     */
+    readonly subrole: string | null;
 
     /**
      * The window's position on screen, as an HSPoint
@@ -13787,6 +16149,485 @@ declare class HSWindow {
 }
 
 /**
+ * # Window filters
+ *
+ * A window filter picks out some of the windows on your Mac with a set of rules, such as "visible
+ * windows in the current Space, except Finder's". You can ask a filter for the windows it allows
+ * right now, or listen for events about them: windows being created, focused, moved, minimized,
+ * joining or leaving the filter, and so on.
+ *
+ * ```js
+ * // Every visible window of every app, except a few utility apps
+ * const wf = hs.windowfilter.defaultFilter
+ *
+ * // Only Safari and Mail's visible windows
+ * const mailAndWeb = hs.windowfilter.create(["Safari", "Mail"])
+ *
+ * // Visible, non-fullscreen windows in the current Space; no windows at all from Finder, and
+ * // only titled windows from Terminal
+ * const custom = hs.windowfilter.create({
+ *     override: { currentSpace: true, fullscreen: false },
+ *     default: { visible: true },
+ *     apps: { Finder: false, "com.apple.Terminal": { visible: true, allowTitles: 1 } },
+ * })
+ *
+ * custom.on("windowFocused", (win, appName) => console.log(appName + ": " + win.title))
+ * ```
+ *
+ * ## Rules
+ *
+ * A window must pass the `override` rule, if there is one. Then the rule for its application
+ * decides, or the `default` rule if the application has none of its own. An application rule
+ * replaces the default rule rather than adding to it.
+ *
+ * A rule is `true` (the application's visible windows), `false` (none of them), or an object of
+ * conditions, all of which must hold:
+ *
+ * - `visible`: `true` for only visible windows (neither minimized nor hidden), `false` for only
+ *   invisible ones
+ * - `currentSpace`: `true` for only windows in a Space currently shown, `false` for only
+ *   windows in other Spaces. Minimized and hidden windows count as being in every Space.
+ * - `fullscreen`, `focused`, `hasTitlebar`: `true` to require the window to be fullscreen,
+ *   focused, or to have a titlebar; `false` to require it not to be
+ * - `activeApplication`: `true` for only windows of the active application, `false` for only
+ *   other applications' windows
+ * - `allowTitles`: a number, for windows whose titles are at least that many characters long
+ *   (so `1` rejects untitled windows); or a string (an exact title), a RegExp, or an array of
+ *   them, for windows whose titles match one
+ * - `rejectTitles`: a string, RegExp, or array of them; windows whose titles match one are rejected
+ * - `allowRegions`, `rejectRegions`: an `HSRect` (or `{x, y, w, h}`), or an array of them.
+ *   A window is in a region if at least half of it is inside, or it covers at least half of the
+ *   region.
+ * - `allowScreens`, `rejectScreens`: an `HSScreen`, a screen's name or UUID, or an array of
+ *   them, for the screen holding most of the window
+ * - `allowRoles`: a window subrole (see `HSWindow.subrole`), an array of them, or `"*"` for any
+ *   window. Defaults to `hs.windowfilter.allowedWindowRoles`, except in the override rule,
+ *   which allows any subrole unless it says otherwise. macOS reports minimized windows, and
+ *   every window of a hidden application, as `"AXDialog"`, so these rules see the subrole a
+ *   window had when it was last shown instead. A window that has only been seen minimized or
+ *   hidden counts as an `"AXStandardWindow"` if it can be minimized, as dialogs can't (see
+ *   `HSWindow.isStandard`). One that can't be minimized, such as TextEdit's Settings window
+ *   first seen while TextEdit is hidden, counts as an `"AXDialog"` until it's shown.
+ *
+ * Regions and screens only apply to visible windows. RegExps support the `i`, `m` and `s` flags.
+ *
+ * Hammerspoon's own windows (such as the Console) are included like any other application's.
+ * An `hs.canvas` reports a subrole ending in `.Hammerspoon` (see
+ * `HSCanvas.setAccessibilitySubrole`), which the default roles don't include, so only a rule
+ * that allows its subrole sees it.
+ *
+ * ## Applications that turn Accessibility off
+ *
+ * Window filters see windows through the Accessibility API, which an application can turn off
+ * for itself (Firefox does in kiosk mode). Such an application's windows never appear in any
+ * filter. `hs.windowfilter.inaccessibleApplications()` lists them, and the module's
+ * `inaccessibleApplication` event reports each one as it's found, so you can still offer them
+ * some other way, e.g. by activating the application.
+ */
+declare namespace hs.windowfilter {
+    /**
+     * Creates a window filter
+     * @param rules What the filter allows: omit it for a copy of `hs.windowfilter.defaultFilter` (including any changes you've made to it); an application's name or bundle ID, or an array of them, for those applications' visible windows; a function, called with each window, that returns `true` to allow it; or an object of rules:
+     * @returns The new filter
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function create(rules?: {override?: boolean | object, default?: boolean | object, apps?: Record<string, boolean | object>, sortOrder?: "focusedLast" | "focused" | "createdLast" | "created"} | string | string[] | ((window: HSWindow) => boolean)): HSWindowFilter | null;
+
+    /**
+     * Focuses the nearest window to the right of the focused one, among those in
+     * `hs.windowfilter.currentSpaceFilter`, only considering windows within 45° of that direction
+     * @returns `true` if a window was focused
+     */
+    function focusEast(): boolean;
+
+    /**
+     * Focuses the nearest window to the left of the focused one, among those in
+     * `hs.windowfilter.currentSpaceFilter`, only considering windows within 45° of that direction
+     * @returns `true` if a window was focused
+     */
+    function focusWest(): boolean;
+
+    /**
+     * Focuses the nearest window above the focused one, among those in
+     * `hs.windowfilter.currentSpaceFilter`, only considering windows within 45° of that direction
+     * @returns `true` if a window was focused
+     */
+    function focusNorth(): boolean;
+
+    /**
+     * Focuses the nearest window below the focused one, among those in
+     * `hs.windowfilter.currentSpaceFilter`, only considering windows within 45° of that direction
+     * @returns `true` if a window was focused
+     */
+    function focusSouth(): boolean;
+
+    /**
+     * The running applications that have turned the Accessibility API off for themselves (e.g.
+     * Firefox in kiosk mode), so no window filter can see their windows. Hammerspoon stops asking
+     * such an application until it quits.
+     *
+     * While any filter or `inaccessibleApplication` listener is active, this is what Hammerspoon
+     * has found so far, at no cost; otherwise, it asks every application. It's empty if
+     * Hammerspoon hasn't been given Accessibility permission.
+     * @returns The applications
+     */
+    function inaccessibleApplications(): HSApplication[];
+
+    /**
+     * Register a listener for window filter module events.
+     *
+     * `"inaccessibleApplication"` fires when an application is found to have turned the
+     * Accessibility API off for itself (e.g. Firefox in kiosk mode), so no window filter can see its
+     * windows. It fires once per launch of such an application, for applications found after the
+     * listener is registered; `hs.windowfilter.inaccessibleApplications()` lists the ones already
+     * known.
+     * @param event The event to listen for
+     * @param listener Called with the application
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function on(event: "inaccessibleApplication", listener: (app: HSApplication) => void): void;
+
+    /**
+     * Remove a previously registered window filter module event listener.
+     * @param event The event the listener was registered for
+     * @param listener The function originally passed to `on`
+     */
+    function off(event: "inaccessibleApplication", listener: (app: HSApplication) => void): void;
+
+    /**
+     * Register a listener that fires at most once, the next time a window filter module event happens. See `on()` for the events.
+     * @param event The event to listen for
+     * @param listener Called once, then automatically removed
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function once(event: "inaccessibleApplication", listener: (app: HSApplication) => void): void;
+
+    /**
+     * The default window filter: the visible windows of every application, except some whose
+     * windows are fleeting or not really windows (Spotlight, Notification Center, menu bar
+     * utilities, and so on). It's shared by everything in your config, so change it with care,
+     * before creating other filters from it.
+     */
+    const defaultFilter: HSWindowFilter;
+
+    /**
+     * A copy of `hs.windowfilter.defaultFilter` that only allows windows in the current Space. It's
+     * made the first time you use it, from the default filter as it is then.
+     */
+    const currentSpaceFilter: HSWindowFilter;
+
+    /**
+     * The window subroles rules allow when they don't say which subroles they allow:
+     * `AXStandardWindow`, `AXDialog` and `AXSystemDialog` to begin with. Changing it affects
+     * every filter; to allow other subroles in one filter, give its rules `allowRoles`.
+     */
+    let allowedWindowRoles: string[];
+
+}
+
+/**
+ * A window filter: a set of rules choosing some of the windows on the system.
+ *
+ * Get the windows it allows with `windows()`, or listen for windows being created, moved,
+ * focused etc. with `on()`. Create one with `hs.windowfilter.create()`.
+ *
+ * ## Events
+ *
+ * Listeners are called with the window, its application's name, and the event's name. They're
+ * only told about windows the filter allows, or has just stopped allowing (so they hear why it
+ * stopped).
+ *
+ * - `windowCreated`, `windowDestroyed`. A destroyed window has gone, so only its `id` can still be
+ *   read (and its application's name is passed to the listener).
+ * - `windowMoved`: moved or resized, including going fullscreen
+ * - `windowFullscreened`, `windowUnfullscreened`
+ * - `windowMinimized`, `windowUnminimized`
+ * - `windowHidden`, `windowUnhidden`: its application was hidden or unhidden
+ * - `windowVisible`, `windowNotVisible`: it's visible when it's neither minimized nor hidden
+ * - `windowInCurrentSpace`, `windowNotInCurrentSpace`: whether it's on a Space currently shown.
+ *   Minimized and hidden windows count as being in every Space.
+ * - `windowOnScreen`, `windowNotOnScreen`: whether it's actually on screen: visible, and in a
+ *   Space currently shown
+ * - `windowFocused`, `windowUnfocused`
+ * - `windowTitleChanged`
+ *
+ * Five more events are about the filter's set of allowed windows:
+ *
+ * - `windowAllowed`: a window is now allowed. Emitted before any other event about it, e.g.
+ *   before `windowCreated` for a new window.
+ * - `windowRejected`: a window is no longer allowed, or was destroyed. Emitted after the events
+ *   that caused it.
+ * - `hasWindow`: the filter allows a window, having allowed none
+ * - `hasNoWindows`: the filter allows no windows any more. The listener gets the last one.
+ * - `windowsChanged`: the set of allowed windows changed. The listener gets one of the allowed
+ *   windows, or `null` if there are none.
+ *
+ * Moves, resizes and title changes are reported once the window has stopped changing for a
+ * moment, so dragging a window emits one `windowMoved`, not hundreds.
+ */
+declare class HSWindowFilter {
+    /**
+     * The windows this filter allows, sorted
+     * @param sortOrder How to sort them: most or least recently focused first, or newest or oldest first. Defaults to the filter's `sortOrder`
+     * @returns The windows
+     */
+    windows(sortOrder?: "focusedLast" | "focused" | "createdLast" | "created"): HSWindow[];
+
+    /**
+     * Whether this filter allows a window
+     * @param window The window
+     * @returns `true` if the window is allowed
+     */
+    isWindowAllowed(window: HSWindow | null): boolean;
+
+    /**
+     * Whether this filter could allow any of an application's windows: `false` if the
+     * application is rejected outright
+     * @param app The application's name or bundle ID
+     * @returns `false` if none of the application's windows can be allowed
+     */
+    isAppAllowed(app: string): boolean;
+
+    /**
+     * Replaces all of this filter's rules
+     * @param rules The rules, as for `hs.windowfilter.create()`
+     * @returns This filter
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    setRules(rules: object): HSWindowFilter | null;
+
+    /**
+     * Sets the rule for one application's windows, which replaces the default rule for them
+     * @param app The application's name or bundle ID
+     * @param rule `true` for its visible windows, `false` for none, an object of conditions (as for the `default` rule of `hs.windowfilter.create()`), or `null` to remove the application's rule so the default applies again
+     * @returns This filter
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    setAppRule(app: string, rule: boolean | object | null): HSWindowFilter | null;
+
+    /**
+     * Sets the rule for applications that have no rule of their own
+     * @param rule `true` for visible windows, `false` for none, an object of conditions, or `null` for every window with a standard role
+     * @returns This filter
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    setDefaultRule(rule: boolean | object | null): HSWindowFilter | null;
+
+    /**
+     * Sets the rule every window must pass, whatever its application's rule says
+     * @param rule `true` for visible windows only, `false` for none, an object of conditions, or `null` for no override rule
+     * @returns This filter
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    setOverrideRule(rule: boolean | object | null): HSWindowFilter | null;
+
+    /**
+     * Allows an application's visible windows. The same as `setAppRule(app, true)`.
+     * @param app The application's name or bundle ID
+     * @returns This filter
+     */
+    allowApp(app: string): HSWindowFilter;
+
+    /**
+     * Rejects all of an application's windows. The same as `setAppRule(app, false)`.
+     * @param app The application's name or bundle ID
+     * @returns This filter
+     */
+    rejectApp(app: string): HSWindowFilter;
+
+    /**
+     * Sets the override rule's `currentSpace` condition, leaving its other conditions alone
+     * @param value `true` to allow only windows in the current Space (along with minimized and hidden windows, which belong to every Space), `false` to reject them, or `null` to ignore Spaces
+     * @returns This filter
+     */
+    setCurrentSpace(value: boolean | null): HSWindowFilter;
+
+    /**
+     * A new filter with the same rules, which can then be changed without affecting this one
+     * @returns The new filter
+     */
+    duplicate(): HSWindowFilter;
+
+    /**
+     * Registers a listener for an event about this filter's windows. A filter with listeners
+     * keeps working after you drop your reference to it, until its listeners are removed or it's
+     * paused.
+     * @param event The event to listen for
+     * @param listener Called with the window, its application's name, and the event's name. Only `windowsChanged` passes `null`s, when there are no windows left
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    on(event: "windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged", listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
+
+    /**
+     * Removes a listener registered with `on()` or `once()`
+     * @param event The event it was registered for
+     * @param listener The function originally registered
+     */
+    off(event: "windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged", listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
+
+    /**
+     * Registers a listener that's called once, the next time the event happens, then removed
+     * @param event The event to listen for
+     * @param listener Called once
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    once(event: "windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged", listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
+
+    /**
+     * Stops calling this filter's listeners, until `resume()`. Its listeners stay registered.
+     * A paused filter doesn't keep itself alive, so keep a reference to one you mean to resume.
+     * @returns This filter
+     */
+    pause(): HSWindowFilter;
+
+    /**
+     * Starts calling this filter's listeners again after `pause()`
+     * @returns This filter
+     */
+    resume(): HSWindowFilter;
+
+    /**
+     * The windows this filter allows that are to the right of a window, nearest first. Only windows on
+     * screen count, so combine this with a `currentSpace` rule (or use
+     * `hs.windowfilter.currentSpaceFilter`) to ignore windows on other Spaces cheaply.
+     * @param options How to choose the windows
+     * @returns The windows, nearest first
+     */
+    windowsToEast(options?: {
+        /** The window to start from. Defaults to the focused window */
+        window?: HSWindow;
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of the window */
+        strict?: boolean;
+    } | null): HSWindow[];
+
+    /**
+     * Focuses the nearest window this filter allows that is to the right of a window
+     * @param options How to choose the windows
+     * @returns `true` if a window was focused, `false` if there was none to focus
+     */
+    focusWindowEast(options?: {
+        /** The window to start from. Defaults to the focused window */
+        window?: HSWindow;
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of the window */
+        strict?: boolean;
+    } | null): boolean;
+
+    /**
+     * The windows this filter allows that are to the left of a window, nearest first. Only windows on
+     * screen count, so combine this with a `currentSpace` rule (or use
+     * `hs.windowfilter.currentSpaceFilter`) to ignore windows on other Spaces cheaply.
+     * @param options How to choose the windows
+     * @returns The windows, nearest first
+     */
+    windowsToWest(options?: {
+        /** The window to start from. Defaults to the focused window */
+        window?: HSWindow;
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of the window */
+        strict?: boolean;
+    } | null): HSWindow[];
+
+    /**
+     * Focuses the nearest window this filter allows that is to the left of a window
+     * @param options How to choose the windows
+     * @returns `true` if a window was focused, `false` if there was none to focus
+     */
+    focusWindowWest(options?: {
+        /** The window to start from. Defaults to the focused window */
+        window?: HSWindow;
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of the window */
+        strict?: boolean;
+    } | null): boolean;
+
+    /**
+     * The windows this filter allows that are above a window, nearest first. Only windows on
+     * screen count, so combine this with a `currentSpace` rule (or use
+     * `hs.windowfilter.currentSpaceFilter`) to ignore windows on other Spaces cheaply.
+     * @param options How to choose the windows
+     * @returns The windows, nearest first
+     */
+    windowsToNorth(options?: {
+        /** The window to start from. Defaults to the focused window */
+        window?: HSWindow;
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of the window */
+        strict?: boolean;
+    } | null): HSWindow[];
+
+    /**
+     * Focuses the nearest window this filter allows that is above a window
+     * @param options How to choose the windows
+     * @returns `true` if a window was focused, `false` if there was none to focus
+     */
+    focusWindowNorth(options?: {
+        /** The window to start from. Defaults to the focused window */
+        window?: HSWindow;
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of the window */
+        strict?: boolean;
+    } | null): boolean;
+
+    /**
+     * The windows this filter allows that are below a window, nearest first. Only windows on
+     * screen count, so combine this with a `currentSpace` rule (or use
+     * `hs.windowfilter.currentSpaceFilter`) to ignore windows on other Spaces cheaply.
+     * @param options How to choose the windows
+     * @returns The windows, nearest first
+     */
+    windowsToSouth(options?: {
+        /** The window to start from. Defaults to the focused window */
+        window?: HSWindow;
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of the window */
+        strict?: boolean;
+    } | null): HSWindow[];
+
+    /**
+     * Focuses the nearest window this filter allows that is below a window
+     * @param options How to choose the windows
+     * @returns `true` if a window was focused, `false` if there was none to focus
+     */
+    focusWindowSouth(options?: {
+        /** The window to start from. Defaults to the focused window */
+        window?: HSWindow;
+        /** `true` to put windows that can be seen before windows hidden behind others */
+        frontmost?: boolean;
+        /** `true` to only consider windows within 45° of the direction, rather than anywhere on that side of the window */
+        strict?: boolean;
+    } | null): boolean;
+
+    /**
+     * This filter's rules, as an object `hs.windowfilter.create()` and `setRules()` accept, or
+     * `null` for a filter made from a function
+     */
+    readonly rules: any | null;
+
+    /**
+     * How `windows()` sorts windows when not told otherwise: `"focusedLast"` (most recently
+     * focused first, the default), `"focused"`, `"createdLast"` (newest first) or `"created"`.
+     * Windows that existed before Hammerspoon started watching count as older than any created
+     * since, in order of their IDs, and as focused in their order on screen, front to back.
+     */
+    sortOrder: string;
+
+    /**
+     * Whether this filter is paused
+     */
+    readonly isPaused: boolean;
+
+}
+
+/**
  * A connection to a SQLite database, as Node's `DatabaseSync` from `require('node:sqlite')`.
  *
  * Every method runs synchronously. Databases are opened with foreign key constraints enforced and
@@ -13813,23 +16654,31 @@ declare class DatabaseSync {
     /**
      * Opens a SQLite database.
      *
-     * Supported options, all optional:
-     * - `open` (boolean, default `true`): open the database now. If `false`, call `open()` later.
-     * - `readOnly` (boolean, default `false`): open the database read-only.
-     * - `enableForeignKeyConstraints` (boolean, default `true`): enforce foreign key constraints.
-     * - `enableDoubleQuotedStringLiterals` (boolean, default `false`): accept double-quoted string literals.
-     * - `timeout` (integer, default `0`): milliseconds to wait for a locked database before failing.
-     * - `readBigInts` (boolean, default `false`): read INTEGER values as `BigInt`s.
-     * - `returnArrays` (boolean, default `false`): return rows as arrays instead of objects.
-     * - `allowBareNamedParameters` (boolean, default `true`): allow named parameters without their prefix character.
-     * - `allowUnknownNamedParameters` (boolean, default `false`): ignore named parameters that the statement doesn't use.
-     *
      * Statements prepared on this database start with its `readBigInts`, `returnArrays`,
      * `allowBareNamedParameters` and `allowUnknownNamedParameters` settings.
      * @param path The path of the database file, or `":memory:"` for an in-memory database. A leading `~` is expanded to the home directory. Relative paths are relative to Hammerspoon's working directory, so use absolute paths.
-     * @param options The options described above
+     * @param options How to open the database
      */
-    constructor(path: string, options?: Record<string, any>);
+    constructor(path: string, options?: {
+        /** Open the database now. If `false`, call `open()` later. Defaults to `true` */
+        open?: boolean;
+        /** Open the database read-only. Defaults to `false` */
+        readOnly?: boolean;
+        /** Enforce foreign key constraints. Defaults to `true` */
+        enableForeignKeyConstraints?: boolean;
+        /** Accept double-quoted string literals. Defaults to `false` */
+        enableDoubleQuotedStringLiterals?: boolean;
+        /** Milliseconds to wait for a locked database before failing. Defaults to `0` */
+        timeout?: number;
+        /** Read INTEGER values as `BigInt`s. Defaults to `false` */
+        readBigInts?: boolean;
+        /** Return rows as arrays instead of objects. Defaults to `false` */
+        returnArrays?: boolean;
+        /** Allow named parameters without their prefix character. Defaults to `true` */
+        allowBareNamedParameters?: boolean;
+        /** Ignore named parameters that the statement doesn't use. Defaults to `false` */
+        allowUnknownNamedParameters?: boolean;
+    });
 
     /**
      * Opens the database. Only needed if it was constructed with `open: false`, or after

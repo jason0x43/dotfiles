@@ -222,9 +222,17 @@ async function runVpnCommand(action: Action): Promise<void> {
 	refresh();
 }
 
-function buildMenu(): Record<string, unknown>[] {
+/** Connect bcvpn, unless it's connected or a command is already running. */
+export function connect(): void {
+	if (state.pendingAction || state.current?.status === Status.Connected) {
+		return;
+	}
+	runVpnCommand("up");
+}
+
+function buildMenu(): HSMenuItem[] {
 	const status = state.current?.status;
-	const items: Record<string, unknown>[] = [{ title: `bcvpn: ${statusLabel()}`, disabled: true }];
+	const items: HSMenuItem[] = [{ title: `bcvpn: ${statusLabel()}`, disabled: true }];
 
 	if (state.pendingAction) {
 		items.push({ title: pendingLabel(), disabled: true });

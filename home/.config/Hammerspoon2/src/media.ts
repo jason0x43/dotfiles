@@ -5,8 +5,8 @@ import { createLogger } from "./log";
 
 const logger = createLogger("media");
 
-function hassMediaRequest(service: string): void {
-	const token = hassToken();
+async function hassMediaRequest(service: string): Promise<void> {
+	const token = await hassToken();
 	if (!token || !settings.media_player) {
 		logger.w("Missing hass_token or media_player setting");
 		return;

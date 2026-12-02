@@ -2,10 +2,14 @@
 // Spoon: Hammerspoon 2 registers as the default http/https handler and routes
 // each URL by the rules below.
 
-import { state as bcvpnState, Status as BcvpnStatus } from "./bcvpn-status";
+import {
+	connect as connectBcvpn,
+	state as bcvpnState,
+	Status as BcvpnStatus,
+} from "./bcvpn-status";
 import { createLogger } from "./log";
 import { settings } from "./settings";
-import { HOME, notify, run } from "./util";
+import { HOME, run } from "./util";
 
 const logger = createLogger("url-dispatcher");
 
@@ -26,15 +30,30 @@ interface Rule {
 	open: (url: string) => void;
 }
 
-/** Warn when bcvpn isn't connected, since pages won't load until it is. */
+const CONNECT_ACTION = "connect";
+
+/**
+ * Warn when bcvpn isn't connected, since pages won't load until it is. The
+ * notification's Connect button connects it.
+ */
 function warnIfVpnDown(): void {
 	const status = bcvpnState.current?.status;
-	if (status && status !== BcvpnStatus.Connected) {
-		notify(
-			"bcvpn isn't connected",
-			"Work links open in VPN Chrome, which can't load pages until bcvpn connects.",
-		);
+	if (!status || status === BcvpnStatus.Connected || bcvpnState.pendingAction) {
+		return;
 	}
+
+	hs.notify
+		.create({
+			title: "bcvpn isn't connected",
+			body: "Work links open in VPN Chrome, which can't load pages until bcvpn connects.",
+			actions: [{ identifier: CONNECT_ACTION, title: "Connect" }],
+			callback: (response) => {
+				if (response.actionIdentifier === CONNECT_ACTION) {
+					connectBcvpn();
+				}
+			},
+		})
+		?.send();
 }
 
 /**

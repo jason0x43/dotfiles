@@ -15,7 +15,8 @@ export async function run(path: string, args: string[] = []): Promise<RunResult>
 	try {
 		return await hs.task.runAsync(path, args, {}, () => {});
 	} catch (err) {
-		// runAsync rejects with the result object on a non-zero exit
+		// runAsync rejects with an Error carrying exitCode, stdout and stderr
+		// on a non-zero exit
 		if (err && typeof err === "object" && "exitCode" in err) {
 			const result = err as RunResult;
 			return {
@@ -179,4 +180,24 @@ export function alert(message: string, seconds = 2): void {
 /** Show a macOS notification. */
 export function notify(title: string, body: string): void {
 	hs.notify.create({ title, body })?.send();
+}
+
+const shutdownHandlers: ((reason: "reload" | "quit") => void)[] = [];
+
+/**
+ * Run a function just before the config is torn down (on reload or quit).
+ * hs.onShutdown holds a single callback, so modules register here instead of
+ * setting it directly. Handlers must finish synchronously.
+ */
+export function onShutdown(handler: (reason: "reload" | "quit") => void): void {
+	shutdownHandlers.push(handler);
+	hs.onShutdown = (reason) => {
+		for (const fn of shutdownHandlers) {
+			try {
+				fn(reason);
+			} catch (err) {
+				console.error(`[shutdown] Handler failed: ${err}`);
+			}
+		}
+	};
 }
