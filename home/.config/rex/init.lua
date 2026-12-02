@@ -26,7 +26,7 @@ rex.bind("ctrl+a>c", "pane.copy_mode.enter")
 rex.bind("ctrl+a>r", "client.config.reload")                           -- mappings.conf:41
 
 -- shift+enter sends a newline (\n is ctrl+j)
-rex.bind("shift+enter", "pane.send_key", { key = "ctrl+j" })           -- mappings.conf:50
+-- rex.bind("shift+enter", "pane.send_key", { key = "ctrl+j" })           -- mappings.conf:50
 
 -- Border resize mode (mappings.conf:30-39). kitty's border_resize.py kitten moves
 -- the active split's border in a direction, which is what pane.resize does.
