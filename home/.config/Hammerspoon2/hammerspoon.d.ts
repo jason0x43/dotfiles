@@ -885,6 +885,10 @@ declare namespace hs {
      * callbacks it starts never complete. An exception it throws is logged, and doesn't stop
      * the teardown. Calling `hs.reload()` from it does nothing.
      *
+     * Processes started with `hs.task` are terminated straight after this callback and the
+     * Spoons' `shutdown()` return. To run a command to completion, wait for it with
+     * `task.blockUntilExit(seconds)`, which gives up after the time you give it.
+     *
      * This replaces Hammerspoon 1's `hs.shutdownCallback`.
      */
     let onShutdown: ((reason: "reload" | "quit") => void) | null;
@@ -1107,18 +1111,23 @@ declare namespace hs.application {
 
     /**
      * Register a listener for application events.
+     *
+     * Events are reported for every application that isn't background-only, including agents
+     * (applications with no Dock icon, whose `kind` is "accessory"). A background-only application
+     * is reported once it changes its activation policy (`didChangeActivationPolicy`), and like any
+     * other from then on. Since it was already running, that change is not reported as a launch.
      * @param event The event to listen for
      * @param listener Called when a matching application event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "willLaunch" | "didLaunch" | "didTerminate" | "didHide" | "didUnhide" | "didActivate" | "didDeactivate", listener: (app: HSApplication | null) => void): void;
+    function on(event: HSApplicationEvent, listener: (app: HSApplication | null) => void): void;
 
     /**
      * Remove a previously registered application event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "willLaunch" | "didLaunch" | "didTerminate" | "didHide" | "didUnhide" | "didActivate" | "didDeactivate", listener: (app: HSApplication | null) => void): void;
+    function off(event: HSApplicationEvent, listener: (app: HSApplication | null) => void): void;
 
     /**
      * Register a listener that fires at most once for an application event.
@@ -1126,7 +1135,7 @@ declare namespace hs.application {
      * @param listener Called the next time a matching event occurs, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "willLaunch" | "didLaunch" | "didTerminate" | "didHide" | "didUnhide" | "didActivate" | "didDeactivate", listener: (app: HSApplication | null) => void): void;
+    function once(event: HSApplicationEvent, listener: (app: HSApplication | null) => void): void;
 
 }
 
@@ -1355,6 +1364,20 @@ interface HSApplicationMenuItem {
 }
 
 /**
+ * An event name for `hs.application.on()`, `hs.application.off()` and `hs.application.once()`
+ *
+ * - `"willLaunch"`: An application is about to launch
+ * - `"didLaunch"`: An application finished launching
+ * - `"didTerminate"`: An application quit
+ * - `"didHide"`: An application was hidden
+ * - `"didUnhide"`: An application was unhidden
+ * - `"didActivate"`: An application became the frontmost application
+ * - `"didDeactivate"`: An application stopped being the frontmost application
+ * - `"didChangeActivationPolicy"`: An application's activation policy (its `kind`) changed
+ */
+type HSApplicationEvent = "willLaunch" | "didLaunch" | "didTerminate" | "didHide" | "didUnhide" | "didActivate" | "didDeactivate" | "didChangeActivationPolicy";
+
+/**
  * Module for discovering and controlling audio devices.
  *
  * ## Finding devices
@@ -1445,14 +1468,14 @@ declare namespace hs.audiodevice {
      * @param listener Called when the event occurs. For `"dOut"`, `"dIn"` and `"dSErr"` it is passed the new default device (or `null` if there is none), for `"dev+"` the device that was added, and for `"dev-"` an `{id, uid, name}` object describing the device that was removed (it can no longer be used)
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "dOut" | "dIn" | "dSErr" | "dev+" | "dev-", listener: (device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void): void;
+    function on(event: HSAudioDeviceEvent, listener: (device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void): void;
 
     /**
      * Remove a previously registered system-level audio event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "dOut" | "dIn" | "dSErr" | "dev+" | "dev-", listener: (device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void): void;
+    function off(event: HSAudioDeviceEvent, listener: (device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void): void;
 
     /**
      * Register a listener that fires at most once for a system-level audio configuration event.
@@ -1460,7 +1483,7 @@ declare namespace hs.audiodevice {
      * @param listener Called the next time a matching event occurs, then automatically removed. Passed the same value as for `on()`
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "dOut" | "dIn" | "dSErr" | "dev+" | "dev-", listener: (device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void): void;
+    function once(event: HSAudioDeviceEvent, listener: (device: HSAudioDevice | {id: number, uid: string, name: string} | null) => void): void;
 
 }
 
@@ -1596,14 +1619,14 @@ declare class HSAudioDevice {
      * @param listener Called when the event occurs, with the new value of the property that changed (see above); for `"config"` it is passed nothing
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    on(event: "vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config", listener: (value?: number | boolean | {id: number, name: string} | null) => void): void;
+    on(event: HSAudioDevicePropertyEvent, listener: (value?: number | boolean | {id: number, name: string} | null) => void): void;
 
     /**
      * Remove a previously registered per-device event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    off(event: "vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config", listener: (...args: any[]) => any): void;
+    off(event: HSAudioDevicePropertyEvent, listener: (...args: any[]) => any): void;
 
     /**
      * Register a listener that fires at most once for a per-device event.
@@ -1611,7 +1634,7 @@ declare class HSAudioDevice {
      * @param listener Called once, then automatically removed. Passed the new value, as for `on()`
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    once(event: "vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config", listener: (value?: number | boolean | {id: number, name: string} | null) => void): void;
+    once(event: HSAudioDevicePropertyEvent, listener: (value?: number | boolean | {id: number, name: string} | null) => void): void;
 
     /**
      * Returns a plain object describing this device, for JSON serialisation
@@ -1722,6 +1745,34 @@ declare class HSAudioDevice {
 }
 
 /**
+ * An event name for `HSAudioDevice.on()`, `HSAudioDevice.off()` and `HSAudioDevice.once()`
+ *
+ * - `"vmout"`: The device's output volume changed
+ * - `"vmin"`: The device's input volume changed
+ * - `"mout"`: The device's output was muted or unmuted
+ * - `"min"`: The device's input was muted or unmuted
+ * - `"rate"`: The device's sample rate changed
+ * - `"dsout"`: The device's output data source changed
+ * - `"dsin"`: The device's input data source changed
+ * - `"balance"`: The device's output stereo balance changed
+ * - `"inUse"`: The device started or stopped being used by any process
+ * - `"jack"`: A jack (e.g. headphones) was connected to or disconnected from the device
+ * - `"config"`: The device's configuration changed (e.g. its streams or channel layout)
+ */
+type HSAudioDevicePropertyEvent = "vmout" | "vmin" | "mout" | "min" | "rate" | "dsout" | "dsin" | "balance" | "inUse" | "jack" | "config";
+
+/**
+ * An event name for `hs.audiodevice.on()`, `hs.audiodevice.off()` and `hs.audiodevice.once()`
+ *
+ * - `"dOut"`: The default output device changed
+ * - `"dIn"`: The default input device changed
+ * - `"dSErr"`: The device for alerts and sound effects changed
+ * - `"dev+"`: An audio device was added
+ * - `"dev-"`: An audio device was removed
+ */
+type HSAudioDeviceEvent = "dOut" | "dIn" | "dSErr" | "dev+" | "dev-";
+
+/**
  * # Accessibility API Module
  *
  * This module provides access to macOS's powerful **Accessibility API**, allowing you to:
@@ -1824,6 +1875,7 @@ declare namespace hs.ax {
      * @param role The role name to search for (e.g. "AXButton", or hs.ax.roles.button)
      * @param parent An HSAXElement to search within
      * @returns An array of matching HSAXElement objects
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
     function findByRole(role: string, parent: HSAXElement): HSAXElement[];
 
@@ -1832,6 +1884,7 @@ declare namespace hs.ax {
      * @param title The string to search for within element titles
      * @param parent An HSAXElement to search within
      * @returns An array of matching HSAXElement objects
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
     function findByTitle(title: string, parent: HSAXElement): HSAXElement[];
 
@@ -2001,7 +2054,7 @@ declare class HSAXElement {
      * @param other Another HSAXElement to compare against
      * @returns True if both objects represent the same underlying accessibility element
      */
-    isEqualToElement(other: HSAXElement): boolean;
+    isEqualToElement(other: HSAXElement | null): boolean;
 
     /**
      * The element's role (e.g., "AXWindow", "AXButton")
@@ -2187,14 +2240,14 @@ declare namespace hs.bluetooth {
      * @param listener Called with the event's device or peripheral, or for `"powerChanged"` the new power state
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "connected" | "disconnected" | "powerChanged" | "discovered", listener: (arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void): void;
+    function on(event: HSBluetoothEvent, listener: (arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void): void;
 
     /**
      * Remove a previously registered Bluetooth event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "connected" | "disconnected" | "powerChanged" | "discovered", listener: (arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void): void;
+    function off(event: HSBluetoothEvent, listener: (arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void): void;
 
     /**
      * Register a listener that fires at most once for a Bluetooth event.
@@ -2202,7 +2255,7 @@ declare namespace hs.bluetooth {
      * @param listener Called the next time the event occurs, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "connected" | "disconnected" | "powerChanged" | "discovered", listener: (arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void): void;
+    function once(event: HSBluetoothEvent, listener: (arg: HSBluetoothDevice | HSBluetoothPeripheral | boolean) => void): void;
 
     /**
      * Whether the Mac's Bluetooth is turned on.
@@ -2275,14 +2328,14 @@ declare class HSBluetoothDevice {
      * @param listener Called when the event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    on(event: "connected" | "disconnected", listener: () => void): void;
+    on(event: HSBluetoothDeviceEvent, listener: () => void): void;
 
     /**
      * Remove a previously registered listener for this device's events.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    off(event: "connected" | "disconnected", listener: (...args: any[]) => any): void;
+    off(event: HSBluetoothDeviceEvent, listener: (...args: any[]) => any): void;
 
     /**
      * Register a listener that fires at most once for one of this device's events.
@@ -2290,7 +2343,7 @@ declare class HSBluetoothDevice {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    once(event: "connected" | "disconnected", listener: () => void): void;
+    once(event: HSBluetoothDeviceEvent, listener: () => void): void;
 
     /**
      * Returns a plain object describing this device, for JSON serialisation
@@ -2299,11 +2352,6 @@ declare class HSBluetoothDevice {
      * @returns An object describing the device, with the values of its properties of the same names
      */
     toJSON(): {name: string | null, address: string, isPaired: boolean, isConnected: boolean, rssi: number | null, batteryLevel: number | null, batteryLevels: HSBluetoothBatteryLevels | null, majorClass: number, minorClass: number};
-
-    /**
-     * The type name for JavaScript introspection. Always `"HSBluetoothDevice"`.
-     */
-    readonly typeName: string;
 
     /**
      * The device's name, or `null` if it hasn't reported one.
@@ -2484,14 +2532,14 @@ declare class HSBluetoothPeripheral {
      * @param listener Called when the event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    on(event: "connected" | "disconnected" | "value", listener: (service?: string, characteristic?: string, value?: Uint8Array) => void): void;
+    on(event: HSBluetoothPeripheralEvent, listener: (service?: string, characteristic?: string, value?: Uint8Array) => void): void;
 
     /**
      * Remove a previously registered listener for this peripheral's events.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    off(event: "connected" | "disconnected" | "value", listener: (...args: any[]) => any): void;
+    off(event: HSBluetoothPeripheralEvent, listener: (...args: any[]) => any): void;
 
     /**
      * Register a listener that fires at most once for one of this peripheral's events.
@@ -2499,7 +2547,7 @@ declare class HSBluetoothPeripheral {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    once(event: "connected" | "disconnected" | "value", listener: (service?: string, characteristic?: string, value?: Uint8Array) => void): void;
+    once(event: HSBluetoothPeripheralEvent, listener: (service?: string, characteristic?: string, value?: Uint8Array) => void): void;
 
     /**
      * Returns a plain object describing this peripheral, for JSON serialisation
@@ -2508,11 +2556,6 @@ declare class HSBluetoothPeripheral {
      * @returns An object describing the peripheral, with the values of its properties of the same names
      */
     toJSON(): {identifier: string, name: string | null, isConnected: boolean, rssi: number | null, lastSeen: number | null, batteryLevel: number | null};
-
-    /**
-     * The type name for JavaScript introspection. Always `"HSBluetoothPeripheral"`.
-     */
-    readonly typeName: string;
 
     /**
      * The peripheral's identifier, a UUID that macOS assigns in place of its Bluetooth address, which it doesn't reveal. It is stable on this Mac, but differs between Macs.
@@ -2580,6 +2623,33 @@ interface HSBluetoothAdvertisement {
     /** Its service data, keyed by service UUID */
     serviceData: Record<string, Uint8Array>;
 }
+
+/**
+ * An event name for `HSBluetoothDevice.on()`, `HSBluetoothDevice.off()` and `HSBluetoothDevice.once()`
+ *
+ * - `"connected"`: macOS connected the device
+ * - `"disconnected"`: macOS disconnected the device
+ */
+type HSBluetoothDeviceEvent = "connected" | "disconnected";
+
+/**
+ * An event name for `hs.bluetooth.on()`, `hs.bluetooth.off()` and `hs.bluetooth.once()`
+ *
+ * - `"connected"`: macOS connected a Bluetooth device
+ * - `"disconnected"`: macOS disconnected a Bluetooth device
+ * - `"powerChanged"`: Bluetooth was turned on or off
+ * - `"discovered"`: `hs.bluetooth.scan()` found a peripheral
+ */
+type HSBluetoothEvent = "connected" | "disconnected" | "powerChanged" | "discovered";
+
+/**
+ * An event name for `HSBluetoothPeripheral.on()`, `HSBluetoothPeripheral.off()` and `HSBluetoothPeripheral.once()`
+ *
+ * - `"connected"`: Hammerspoon's connection to the peripheral opened
+ * - `"disconnected"`: Hammerspoon's connection to the peripheral closed
+ * - `"value"`: A characteristic you subscribed to has a new value
+ */
+type HSBluetoothPeripheralEvent = "connected" | "disconnected" | "value";
 
 /**
  * Discover and publish Bonjour (mDNS / Zeroconf) network services.
@@ -2953,14 +3023,14 @@ declare namespace hs.camera {
      * @param listener Called with the affected camera when a matching event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "connected" | "disconnected", listener: (camera: HSCamera) => void): void;
+    function on(event: HSCameraEvent, listener: (camera: HSCamera) => void): void;
 
     /**
      * Remove a previously registered camera device event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "connected" | "disconnected", listener: (camera: HSCamera) => void): void;
+    function off(event: HSCameraEvent, listener: (camera: HSCamera) => void): void;
 
     /**
      * Register a listener that fires at most once for a camera device event.
@@ -2968,7 +3038,7 @@ declare namespace hs.camera {
      * @param listener Called the next time a matching event occurs, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "connected" | "disconnected", listener: (camera: HSCamera) => void): void;
+    function once(event: HSCameraEvent, listener: (camera: HSCamera) => void): void;
 
 }
 
@@ -3041,11 +3111,6 @@ declare class HSCamera {
     captureImage(): Promise<HSImage>;
 
     /**
-     * The type name for JavaScript introspection. Always `"HSCamera"`.
-     */
-    readonly typeName: string;
-
-    /**
      * The persistent unique identifier for this camera.
      */
     readonly uid: string;
@@ -3063,6 +3128,14 @@ declare class HSCamera {
     readonly isInUse: boolean;
 
 }
+
+/**
+ * An event name for `hs.camera.on()`, `hs.camera.off()` and `hs.camera.once()`
+ *
+ * - `"connected"`: A camera was connected
+ * - `"disconnected"`: A camera was disconnected
+ */
+type HSCameraEvent = "connected" | "disconnected";
 
 /**
  * # hs.canvas
@@ -3895,11 +3968,6 @@ declare class HSChooser {
      * @returns The row's choice, or `null`.
      */
     selectedRowContents(row?: number | null): HSChooserChoice | null;
-
-    /**
-     * Read-only type identifier.
-     */
-    readonly typeName: string;
 
     /**
      * Stable UUID string for this chooser instance.
@@ -4753,6 +4821,10 @@ interface HSReminderChanges {
  * hs.eventtap.keyStroke(["cmd"], "c")
  * hs.eventtap.leftClick(500, 300)
  * ```
+ *
+ * Sending events needs the event-posting permission, which macOS keeps separate from Accessibility.
+ * Without it, events are silently dropped and a warning is logged to the Console.
+ * Check it with `hs.permissions.checkEventPosting()`.
  */
 declare namespace hs.eventtap {
     /**
@@ -5160,11 +5232,6 @@ declare class HSEventTapEvent {
      * @param app The application to target, or null/omit to post globally
      */
     post(app?: HSApplication | null): void;
-
-    /**
-     * Type name for introspection
-     */
-    readonly typeName: string;
 
     /**
      * The numeric code of the kind of event this is, matching a value in hs.eventtap.eventTypes
@@ -6131,6 +6198,14 @@ declare class HSFile {
  * | `"rootChanged"` | The watched root path itself changed |
  * | `"mount"` | A volume was mounted under the watched path |
  * | `"unmount"` | A volume was unmounted from under the watched path |
+ *
+ * `"ownEvent"` marks changes made by the Hammerspoon 2 process itself (e.g. via `hs.fs` or
+ * `hs.spoons.install()`), so a watcher can tell them apart from changes made by other apps.
+ * Changes made by child processes (such as a command run with `hs.task`) are not marked,
+ * because they come from a different process. FSEvents also combines changes to the same
+ * path that happen within about a second of each other, so if Hammerspoon and another
+ * process both change a path at around the same time, the combined event may or may not
+ * include `"ownEvent"`. Treat it as a hint, not as proof of who changed a file.
  */
 declare class HSPathWatcher {
     /**
@@ -6265,14 +6340,22 @@ interface HSVolumeInfo {
 
 /**
  * Module for hashing and encoding operations
+ *
+ * Every function that takes data accepts it as bytes, in any of these forms:
+ *  - a `Uint8Array` (or any other typed array) or an `ArrayBuffer`
+ *  - an array of numbers from 0 to 255
+ *  - a string, which is used as its UTF-8 encoding
+ *
+ * Anything else throws an error, rather than quietly hashing some other bytes.
  */
 declare namespace hs.hashing {
     /**
-     * Encode a string to base64
-     * @param data The string to encode
+     * Encode bytes as base64
+     * @param data The bytes to encode. A string is encoded as UTF-8
      * @returns Base64 encoded string
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function base64Encode(data: string): string;
+    function base64Encode(data: Uint8Array | ArrayBuffer | number[] | string): string;
 
     /**
      * Decode a base64 string
@@ -6282,64 +6365,109 @@ declare namespace hs.hashing {
     function base64Decode(data: string): string | null;
 
     /**
-     * Generate MD5 hash of a string
-     * @param data The string to hash
+     * Encode bytes as base32 (RFC 4648), with `=` padding
+     * @param data The bytes to encode. A string is encoded as UTF-8
+     * @returns Base32 encoded string
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function base32Encode(data: Uint8Array | ArrayBuffer | number[] | string): string;
+
+    /**
+     * Decode a base32 string (RFC 4648) into bytes
+     *
+     * Decoding is lenient in the ways people write base32 secrets: letters can be upper or lower case,
+     * and spaces, `-` and `=` padding are ignored. Any other character makes the text invalid.
+     * @param text The base32 text to decode
+     * @returns The decoded bytes, or null if the text isn't valid base32
+     */
+    function base32Decode(text: string): Uint8Array | null;
+
+    /**
+     * Generate the MD5 hash of some bytes
+     * @param data The bytes to hash. A string is hashed as UTF-8
      * @returns Hexadecimal MD5 hash
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function md5(data: string): string;
+    function md5(data: Uint8Array | ArrayBuffer | number[] | string): string;
 
     /**
-     * Generate SHA1 hash of a string
-     * @param data The string to hash
+     * Generate the SHA1 hash of some bytes
+     * @param data The bytes to hash. A string is hashed as UTF-8
      * @returns Hexadecimal SHA1 hash
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function sha1(data: string): string;
+    function sha1(data: Uint8Array | ArrayBuffer | number[] | string): string;
 
     /**
-     * Generate SHA256 hash of a string
-     * @param data The string to hash
+     * Generate the SHA256 hash of some bytes
+     * @param data The bytes to hash. A string is hashed as UTF-8
      * @returns Hexadecimal SHA256 hash
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function sha256(data: string): string;
+    function sha256(data: Uint8Array | ArrayBuffer | number[] | string): string;
 
     /**
-     * Generate SHA512 hash of a string
-     * @param data The string to hash
+     * Generate the SHA512 hash of some bytes
+     * @param data The bytes to hash. A string is hashed as UTF-8
      * @returns Hexadecimal SHA512 hash
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function sha512(data: string): string;
+    function sha512(data: Uint8Array | ArrayBuffer | number[] | string): string;
 
     /**
-     * Generate HMAC-MD5 of a string with a key
-     * @param key The secret key
-     * @param data The data to authenticate
+     * Generate the hash of some bytes, as bytes
+     * @param algorithm The hash algorithm
+     * @param data The bytes to hash. A string is hashed as UTF-8
+     * @returns The hash
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function digest(algorithm: "MD5" | "SHA1" | "SHA256" | "SHA512", data: Uint8Array | ArrayBuffer | number[] | string): Uint8Array;
+
+    /**
+     * Generate the HMAC-MD5 of some bytes with a key
+     * @param key The secret key. A string is used as UTF-8
+     * @param data The data to authenticate. A string is used as UTF-8
      * @returns Hexadecimal HMAC-MD5
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function hmacMD5(key: string, data: string): string;
+    function hmacMD5(key: Uint8Array | ArrayBuffer | number[] | string, data: Uint8Array | ArrayBuffer | number[] | string): string;
 
     /**
-     * Generate HMAC-SHA1 of a string with a key
-     * @param key The secret key
-     * @param data The data to authenticate
+     * Generate the HMAC-SHA1 of some bytes with a key
+     * @param key The secret key. A string is used as UTF-8
+     * @param data The data to authenticate. A string is used as UTF-8
      * @returns Hexadecimal HMAC-SHA1
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function hmacSHA1(key: string, data: string): string;
+    function hmacSHA1(key: Uint8Array | ArrayBuffer | number[] | string, data: Uint8Array | ArrayBuffer | number[] | string): string;
 
     /**
-     * Generate HMAC-SHA256 of a string with a key
-     * @param key The secret key
-     * @param data The data to authenticate
+     * Generate the HMAC-SHA256 of some bytes with a key
+     * @param key The secret key. A string is used as UTF-8
+     * @param data The data to authenticate. A string is used as UTF-8
      * @returns Hexadecimal HMAC-SHA256
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function hmacSHA256(key: string, data: string): string;
+    function hmacSHA256(key: Uint8Array | ArrayBuffer | number[] | string, data: Uint8Array | ArrayBuffer | number[] | string): string;
 
     /**
-     * Generate HMAC-SHA512 of a string with a key
-     * @param key The secret key
-     * @param data The data to authenticate
+     * Generate the HMAC-SHA512 of some bytes with a key
+     * @param key The secret key. A string is used as UTF-8
+     * @param data The data to authenticate. A string is used as UTF-8
      * @returns Hexadecimal HMAC-SHA512
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function hmacSHA512(key: string, data: string): string;
+    function hmacSHA512(key: Uint8Array | ArrayBuffer | number[] | string, data: Uint8Array | ArrayBuffer | number[] | string): string;
+
+    /**
+     * Generate the HMAC (RFC 2104) of some bytes with a key, as bytes
+     * @param algorithm The hash algorithm
+     * @param key The secret key. A string is used as UTF-8
+     * @param data The data to authenticate. A string is used as UTF-8
+     * @returns The HMAC
+     * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
+     */
+    function hmac(algorithm: "MD5" | "SHA1" | "SHA256" | "SHA512", key: Uint8Array | ArrayBuffer | number[] | string, data: Uint8Array | ArrayBuffer | number[] | string): Uint8Array;
 
 }
 
@@ -6458,14 +6586,14 @@ declare namespace hs.hostinfo {
      * @param listener Called with the new memory pressure level or interface style
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "memoryPressure" | "interfaceStyle", listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
+    function on(event: HSHostInfoEvent, listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
 
     /**
      * Remove a previously registered host event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "memoryPressure" | "interfaceStyle", listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
+    function off(event: HSHostInfoEvent, listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
 
     /**
      * Register a listener that fires at most once, the next time a host event happens. See `on()` for the events.
@@ -6473,7 +6601,7 @@ declare namespace hs.hostinfo {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "memoryPressure" | "interfaceStyle", listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
+    function once(event: HSHostInfoEvent, listener: (value: "normal" | "warning" | "critical" | "light" | "dark") => void): void;
 
     /**
      * The number of logical CPU cores available on this Mac
@@ -6503,6 +6631,14 @@ interface HSCPUUsage {
     /** Time spent doing anything (`user + system + nice`, or `100 - idle`) */
     active: number;
 }
+
+/**
+ * An event name for `hs.hostinfo.on()`, `hs.hostinfo.off()` and `hs.hostinfo.once()`
+ *
+ * - `"memoryPressure"`: The system's memory pressure level changed
+ * - `"interfaceStyle"`: macOS switched between its light and dark appearance
+ */
+type HSHostInfoEvent = "memoryPressure" | "interfaceStyle";
 
 /**
  * Module for creating and managing system-wide hotkeys
@@ -7775,14 +7911,14 @@ declare namespace hs.keycodes {
      * @param listener Called with no arguments when the input source changes
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "change", listener: () => void): void;
+    function on(event: HSKeycodesEvent, listener: () => void): void;
 
     /**
      * Remove a previously registered input source change listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "change", listener: () => void): void;
+    function off(event: HSKeycodesEvent, listener: () => void): void;
 
     /**
      * Register a listener that fires at most once, the next time the keyboard input source changes.
@@ -7790,7 +7926,7 @@ declare namespace hs.keycodes {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "change", listener: () => void): void;
+    function once(event: HSKeycodesEvent, listener: () => void): void;
 
     /**
      * A mapping from key names to macOS virtual key codes, following the current keyboard layout.
@@ -7825,6 +7961,13 @@ declare namespace hs.keycodes {
     const names: Record<string, string>;
 
 }
+
+/**
+ * An event name for `hs.keycodes.on()`, `hs.keycodes.off()` and `hs.keycodes.once()`
+ *
+ * - `"change"`: The keyboard input source changed
+ */
+type HSKeycodesEvent = "change";
 
 /**
  * Retrieve information about the user's Language & Region settings, and respond to changes.
@@ -7942,14 +8085,14 @@ declare namespace hs.locale {
      * @param listener Called with no arguments when locale settings change
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "change", listener: () => void): void;
+    function on(event: HSLocaleEvent, listener: () => void): void;
 
     /**
      * Remove a previously registered locale change listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "change", listener: () => void): void;
+    function off(event: HSLocaleEvent, listener: () => void): void;
 
     /**
      * Register a listener that fires at most once, the next time locale settings change.
@@ -7957,9 +8100,16 @@ declare namespace hs.locale {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "change", listener: () => void): void;
+    function once(event: HSLocaleEvent, listener: () => void): void;
 
 }
+
+/**
+ * An event name for `hs.locale.on()`, `hs.locale.off()` and `hs.locale.once()`
+ *
+ * - `"change"`: Any of the user's locale settings changed
+ */
+type HSLocaleEvent = "change";
 
 /**
  * Determine the Mac's location via macOS Location Services.
@@ -8757,14 +8907,14 @@ declare class HSMQTTClient {
      * @param listener Called when the event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    on(event: "connected" | "disconnected" | "message", listener: (arg?: string | null | {topic: string, payload: string, bytes: Uint8Array, qos: number, retain: boolean, duplicate: boolean}) => void): void;
+    on(event: HSMQTTClientEvent, listener: (arg?: string | null | {topic: string, payload: string, bytes: Uint8Array, qos: number, retain: boolean, duplicate: boolean}) => void): void;
 
     /**
      * Remove a previously registered listener for this client's events.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    off(event: "connected" | "disconnected" | "message", listener: (...args: any[]) => any): void;
+    off(event: HSMQTTClientEvent, listener: (...args: any[]) => any): void;
 
     /**
      * Register a listener that fires at most once for one of this client's events.
@@ -8772,7 +8922,7 @@ declare class HSMQTTClient {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    once(event: "connected" | "disconnected" | "message", listener: (arg?: string | null | {topic: string, payload: string, bytes: Uint8Array, qos: number, retain: boolean, duplicate: boolean}) => void): void;
+    once(event: HSMQTTClientEvent, listener: (arg?: string | null | {topic: string, payload: string, bytes: Uint8Array, qos: number, retain: boolean, duplicate: boolean}) => void): void;
 
     /**
      * Disconnects from the broker, removes all listeners and releases the client. It can't be used again afterwards. Called automatically when Hammerspoon reloads its configuration.
@@ -8815,6 +8965,15 @@ declare class HSMQTTClient {
     readonly subscriptions: Record<string, number>;
 
 }
+
+/**
+ * An event name for `HSMQTTClient.on()`, `HSMQTTClient.off()` and `HSMQTTClient.once()`
+ *
+ * - `"connected"`: The client connected to the broker, including when it reconnects by itself
+ * - `"disconnected"`: The client's connection to the broker closed
+ * - `"message"`: A message arrived on a topic the client subscribed to
+ */
+type HSMQTTClientEvent = "connected" | "disconnected" | "message";
 
 /**
  * Module for inspecting network interfaces, resolving hostnames, and reading system configuration
@@ -9051,11 +9210,6 @@ declare class HSNetworkConfigurationWatcher {
      */
     stop(): HSNetworkConfigurationWatcher;
 
-    /**
-     * Always `"HSNetworkConfigurationWatcher"`.
-     */
-    readonly typeName: string;
-
 }
 
 /**
@@ -9112,11 +9266,6 @@ declare class HSNetworkPing {
      * @returns This ping object for chaining.
      */
     setCallback(callback: (ping: HSNetworkPing, event: string, info: any) => void): HSNetworkPing;
-
-    /**
-     * Always `"HSNetworkPing"`.
-     */
-    readonly typeName: string;
 
     /**
      * The resolved IP address of the target, or `"<unresolved address>"` if DNS has not yet completed.
@@ -9203,11 +9352,6 @@ declare class HSNetworkReachability {
      * @returns This reachability object for chaining.
      */
     stop(): HSNetworkReachability;
-
-    /**
-     * Always `"HSNetworkReachability"`.
-     */
-    readonly typeName: string;
 
 }
 
@@ -9468,11 +9612,6 @@ declare class HSOCRObservation {
     toJSON(): {text: string, confidence: number, bounds: HSRect};
 
     /**
-     * The Swift type name, for JavaScript introspection.
-     */
-    readonly typeName: string;
-
-    /**
      * The recognized text string for this observation.
      */
     readonly text: string;
@@ -9511,11 +9650,6 @@ declare class HSOCRResult {
      * @returns An object with the result's `text` and `observations`
      */
     toJSON(): {text: string, observations: HSOCRObservation[]};
-
-    /**
-     * The Swift type name, for JavaScript introspection.
-     */
-    readonly typeName: string;
 
     /**
      * The full recognized text from the image, with each observation's text
@@ -10089,14 +10223,14 @@ declare namespace hs.pasteboard {
      * @param listener Called with the new changeCount whenever the pasteboard changes
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "change", listener: (changeCount: number) => void): void;
+    function on(event: HSPasteboardEvent, listener: (changeCount: number) => void): void;
 
     /**
      * Remove a previously registered pasteboard change listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "change", listener: (changeCount: number) => void): void;
+    function off(event: HSPasteboardEvent, listener: (changeCount: number) => void): void;
 
     /**
      * Register a listener that fires at most once, the next time the pasteboard contents change.
@@ -10104,7 +10238,7 @@ declare namespace hs.pasteboard {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "change", listener: (changeCount: number) => void): void;
+    function once(event: HSPasteboardEvent, listener: (changeCount: number) => void): void;
 
     /**
      * The pasteboard change count. Increments each time any application writes to the pasteboard.
@@ -10121,6 +10255,13 @@ declare namespace hs.pasteboard {
 }
 
 /**
+ * An event name for `hs.pasteboard.on()`, `hs.pasteboard.off()` and `hs.pasteboard.once()`
+ *
+ * - `"change"`: The pasteboard's contents changed
+ */
+type HSPasteboardEvent = "change";
+
+/**
  * Module for checking and requesting system permissions
  */
 declare namespace hs.permissions {
@@ -10134,6 +10275,23 @@ declare namespace hs.permissions {
      * Request Accessibility permission (shows system dialog if not granted)
      */
     function requestAccessibility(): void;
+
+    /**
+     * Check if the app may post synthetic keyboard and mouse events, which `hs.eventtap` needs to send keystrokes and clicks.
+     *
+     * macOS keeps this separate from Accessibility, so `checkAccessibility()` can return true while posted events are
+     * silently dropped. System Settings lists it with Accessibility (System & App Protection Override on macOS 27.3
+     * and later). macOS may not update the result until Hammerspoon 2 is restarted.
+     * @returns true if permission is granted, false otherwise
+     */
+    function checkEventPosting(): boolean;
+
+    /**
+     * Request permission to post synthetic keyboard and mouse events (shows the system dialog if not granted).
+     *
+     * Once the permission is granted, restart Hammerspoon 2 so macOS applies it.
+     */
+    function requestEventPosting(): void;
 
     /**
      * Check if the app has Screen Recording permission
@@ -10473,14 +10631,14 @@ declare namespace hs.power {
      * @param listener Called with no arguments when the event occurs; call batteryInfo() inside a "change" listener to inspect the new battery state
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "screensDidSleep" | "screensDidWake" | "screensDidLock" | "screensDidUnlock" | "screensaverDidStart" | "screensaverDidStop" | "screensaverWillStop" | "systemWillSleep" | "systemDidWake" | "systemWillPowerOff" | "sessionDidBecomeActive" | "sessionDidResignActive" | "change", listener: () => void): void;
+    function on(event: HSPowerEvent, listener: () => void): void;
 
     /**
      * Remove a previously registered hs.power listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "screensDidSleep" | "screensDidWake" | "screensDidLock" | "screensDidUnlock" | "screensaverDidStart" | "screensaverDidStop" | "screensaverWillStop" | "systemWillSleep" | "systemDidWake" | "systemWillPowerOff" | "sessionDidBecomeActive" | "sessionDidResignActive" | "change", listener: () => void): void;
+    function off(event: HSPowerEvent, listener: () => void): void;
 
     /**
      * Register a listener that fires at most once for the given hs.power event.
@@ -10488,7 +10646,7 @@ declare namespace hs.power {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "screensDidSleep" | "screensDidWake" | "screensDidLock" | "screensDidUnlock" | "screensaverDidStart" | "screensaverDidStop" | "screensaverWillStop" | "systemWillSleep" | "systemDidWake" | "systemWillPowerOff" | "sessionDidBecomeActive" | "sessionDidResignActive" | "change", listener: () => void): void;
+    function once(event: HSPowerEvent, listener: () => void): void;
 
     /**
      * The current battery charge percentage (0–100), or `-1` if no battery is present.
@@ -10523,6 +10681,25 @@ declare namespace hs.power {
     const thermalState: string;
 
 }
+
+/**
+ * An event name for `hs.power.on()`, `hs.power.off()` and `hs.power.once()`
+ *
+ * - `"screensDidSleep"`: The displays went to sleep
+ * - `"screensDidWake"`: The displays woke up
+ * - `"screensDidLock"`: The screen was locked
+ * - `"screensDidUnlock"`: The screen was unlocked
+ * - `"screensaverDidStart"`: The screensaver started
+ * - `"screensaverDidStop"`: The screensaver stopped
+ * - `"screensaverWillStop"`: The screensaver is about to stop
+ * - `"systemWillSleep"`: The Mac is about to sleep
+ * - `"systemDidWake"`: The Mac woke from sleep
+ * - `"systemWillPowerOff"`: The user is logging out, or the Mac is about to shut down or restart
+ * - `"sessionDidBecomeActive"`: This user's session became the active one again, after fast user switching
+ * - `"sessionDidResignActive"`: Fast user switching moved to another user's session
+ * - `"change"`: The battery state changed. Read `hs.power.batteryInfo()` for the new state
+ */
+type HSPowerEvent = "screensDidSleep" | "screensDidWake" | "screensDidLock" | "screensDidUnlock" | "screensaverDidStart" | "screensaverDidStop" | "screensaverWillStop" | "systemWillSleep" | "systemDidWake" | "systemWillPowerOff" | "sessionDidBecomeActive" | "sessionDidResignActive" | "change";
 
 /**
  * Inspect and control the displays attached to the system.
@@ -10735,14 +10912,14 @@ declare namespace hs.screen {
      * @param listener Called when the event happens; see above for its argument
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "change" | "spaceChange", listener: (change?: {screen: HSScreen | null, from: HSSpace | null, to: HSSpace}) => void): void;
+    function on(event: HSScreenEvent, listener: (change?: {screen: HSScreen | null, from: HSSpace | null, to: HSSpace}) => void): void;
 
     /**
      * Remove a previously registered screen event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "change" | "spaceChange", listener: (change?: {screen: HSScreen | null, from: HSSpace | null, to: HSSpace}) => void): void;
+    function off(event: HSScreenEvent, listener: (change?: {screen: HSScreen | null, from: HSSpace | null, to: HSSpace}) => void): void;
 
     /**
      * Register a listener that fires at most once, the next time a screen event happens. See `on()` for the events.
@@ -10750,7 +10927,7 @@ declare namespace hs.screen {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "change" | "spaceChange", listener: (change?: {screen: HSScreen | null, from: HSSpace | null, to: HSSpace}) => void): void;
+    function once(event: HSScreenEvent, listener: (change?: {screen: HSScreen | null, from: HSSpace | null, to: HSSpace}) => void): void;
 
 }
 
@@ -11104,6 +11281,14 @@ interface HSScreenMode {
 }
 
 /**
+ * An event name for `hs.screen.on()`, `hs.screen.off()` and `hs.screen.once()`
+ *
+ * - `"change"`: The display configuration changed: a display was connected or disconnected, its resolution or arrangement changed, or the menu bar moved to another display
+ * - `"spaceChange"`: A screen switched to a different Space
+ */
+type HSScreenEvent = "change" | "spaceChange";
+
+/**
  * Communicate with devices connected to serial ports (RS-232, USB-serial adapters, etc).
  *
  * IMPORTANT NOTE: This module is not currently very well tested with real hardware. Please provide feedback
@@ -11155,14 +11340,14 @@ declare namespace hs.serial {
      * @param listener Called when a matching serial port event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "added" | "removed", listener: (port: {name: string, path: string}) => void): void;
+    function on(event: HSSerialEvent, listener: (port: {name: string, path: string}) => void): void;
 
     /**
      * Remove a previously registered serial port event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "added" | "removed", listener: (port: {name: string, path: string}) => void): void;
+    function off(event: HSSerialEvent, listener: (port: {name: string, path: string}) => void): void;
 
     /**
      * Register a listener that fires at most once for a serial port event.
@@ -11170,7 +11355,7 @@ declare namespace hs.serial {
      * @param listener Called the next time a matching event occurs, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "added" | "removed", listener: (port: {name: string, path: string}) => void): void;
+    function once(event: HSSerialEvent, listener: (port: {name: string, path: string}) => void): void;
 
 }
 
@@ -11302,6 +11487,14 @@ declare class HSSerialPort {
     shouldEchoReceivedData: boolean;
 
 }
+
+/**
+ * An event name for `hs.serial.on()`, `hs.serial.off()` and `hs.serial.once()`
+ *
+ * - `"added"`: A serial port appeared, e.g. a USB serial adapter was plugged in
+ * - `"removed"`: A serial port went away
+ */
+type HSSerialEvent = "added" | "removed";
 
 /**
  * Share data with other people and apps via macOS sharing services (Mail, Messages,
@@ -12332,6 +12525,7 @@ declare class HSSound {
  * hs.speech.speak("Urgent message")
  *
  * // If VoiceOver is running, have it speak in the user's VoiceOver voice
+ * // (see announce() for the VoiceOver settings this needs)
  * if (hs.speech.isVoiceOverRunning) hs.speech.announce("Build finished")
  * ```
  */
@@ -12376,10 +12570,20 @@ declare namespace hs.speech {
     /**
      * Asks VoiceOver to speak an announcement, using the user's VoiceOver voice and settings.
      * Does nothing if VoiceOver isn't running.
+     *
+     * Announcements are sent with VoiceOver's AppleScript support, which works while another app
+     * is in front. Two things must be allowed first:
+     * - **"Allow VoiceOver to be controlled with AppleScript"** must be turned on in VoiceOver Utility's
+     *   General settings.
+     * - Hammerspoon 2 must be allowed to control VoiceOver. macOS asks the first time an announcement
+     *   is made; afterwards it's in **System Settings → Privacy & Security → Automation**.
+     *
+     * If either is missing, the Promise resolves to `false` and a warning is logged to the Console.
+     * Announcements are passed to VoiceOver one at a time, in the order they were made.
      * @param text The text to announce.
-     * @param interrupt If `true`, the announcement interrupts whatever VoiceOver is saying. Defaults to `false`.
+     * @returns Resolves to `true` once VoiceOver has accepted the announcement, or `false` if VoiceOver isn't running or refused it
      */
-    function announce(text: string, interrupt?: boolean): void;
+    function announce(text: string): Promise<boolean>;
 
     /**
      * Whether the shared speaker is speaking, paused or has speech queued.
@@ -12397,7 +12601,7 @@ declare namespace hs.speech {
  * A text-to-speech speaker, with its own queue of speech. Create one with `hs.speech.create()`.
  *
  * Text passed to `speak()` is queued, and spoken after anything already queued. The `voice`,
- * `rate`, `pitch` and `volume` properties apply to speech queued after they are set, and can be
+ * `rate`, `pitch`, `volume` and `prefersAssistiveTechnologySettings` properties apply to speech queued after they are set, and can be
  * overridden for a single utterance with `speak()`'s options.
  */
 declare class HSSpeaker {
@@ -12457,6 +12661,12 @@ declare class HSSpeaker {
     volume: number;
 
     /**
+     * Whether to speak with the settings of a running assistive technology, such as VoiceOver's voice and rate, instead of this speaker's `voice`, `rate`, `pitch` and `volume`. Defaults to `false`.
+     * Has no effect when no assistive technology is running.
+     */
+    prefersAssistiveTechnologySettings: boolean;
+
+    /**
      * Whether this speaker is speaking, paused or has speech queued.
      */
     readonly isSpeaking: boolean;
@@ -12486,6 +12696,8 @@ interface HSSpeechOptions {
     preDelay?: number;
     /** Seconds to wait after speaking this utterance, before the next one */
     postDelay?: number;
+    /** Whether to speak with the settings of a running assistive technology, such as VoiceOver's voice and rate, instead of the other options. Has no effect when no assistive technology is running */
+    prefersAssistiveTechnologySettings?: boolean;
 }
 
 /**
@@ -13170,14 +13382,14 @@ declare namespace hs.streamdeck {
      * @param listener Called with the affected device when a matching event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "connected" | "disconnected", listener: (device: HSStreamDeckDevice) => void): void;
+    function on(event: HSStreamDeckEvent, listener: (device: HSStreamDeckDevice) => void): void;
 
     /**
      * Remove a previously registered Stream Deck connect/disconnect listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "connected" | "disconnected", listener: (device: HSStreamDeckDevice) => void): void;
+    function off(event: HSStreamDeckEvent, listener: (device: HSStreamDeckDevice) => void): void;
 
     /**
      * Register a listener that fires at most once for a Stream Deck connect/disconnect event.
@@ -13185,7 +13397,7 @@ declare namespace hs.streamdeck {
      * @param listener Called the next time a matching event occurs, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "connected" | "disconnected", listener: (device: HSStreamDeckDevice) => void): void;
+    function once(event: HSStreamDeckEvent, listener: (device: HSStreamDeckDevice) => void): void;
 
 }
 
@@ -13326,6 +13538,14 @@ declare class HSStreamDeckDevice {
 }
 
 /**
+ * An event name for `hs.streamdeck.on()`, `hs.streamdeck.off()` and `hs.streamdeck.once()`
+ *
+ * - `"connected"`: A Stream Deck was connected
+ * - `"disconnected"`: A Stream Deck was disconnected
+ */
+type HSStreamDeckEvent = "connected" | "disconnected";
+
+/**
  * Module for running external processes
  */
 declare namespace hs.task {
@@ -13421,9 +13641,19 @@ declare class HSTask {
     resume(): void;
 
     /**
-     * Wait for the task to complete (blocking)
+     * Wait for the task to exit, blocking Hammerspoon until it does
+     * @remarks Nothing else in your configuration runs while this waits: timers, hotkeys and other callbacks are delayed until it returns. Use `waitUntilExit()` to wait without blocking. A task that never finishes blocks Hammerspoon forever unless you give a timeout, so always give one where that would be a problem, e.g. in `hs.onShutdown`.
+     * @param timeout The most time to wait, in seconds. Leave it out (or pass `null` or `Infinity`) to wait for as long as the task runs. `0` or a negative number doesn't wait.
+     * @returns `true` if the task isn't running, `false` if it was still running when the time ran out
      */
-    waitUntilExit(): void;
+    blockUntilExit(timeout?: number): boolean;
+
+    /**
+     * Wait for the task to exit, without blocking Hammerspoon
+     * @param timeout The most time to wait, in seconds. Leave it out (or pass `null` or `Infinity`) to wait for as long as the task runs. `0` or a negative number doesn't wait.
+     * @returns A Promise that resolves to `true` once the task isn't running (after its termination callback has been called, so all its output has been delivered), or to `false` if it was still running when the time ran out
+     */
+    waitUntilExit(timeout?: number): Promise<boolean>;
 
     /**
      * Write data to the task's stdin
@@ -13788,11 +14018,6 @@ declare class HSTranslationSession {
      * @returns A Promise resolving to the translated string, or rejecting with an error message if translation fails.
      */
     translate(text: string): Promise<string>;
-
-    /**
-     * The Swift type name, for JavaScript introspection.
-     */
-    readonly typeName: string;
 
     /**
      * BCP-47 identifier of the source language (e.g. `"en"`).
@@ -14314,7 +14539,7 @@ declare class HSUIWindow {
      * @param name The level name
      * @returns Self for chaining
      */
-    level(name: '"normal"' | '"floating"' | '"screenSaver"' | '"dock"' | '"status"' | '"popUpMenu"'): HSUIWindow;
+    level(name: "normal" | "floating" | "screenSaver" | "dock" | "status" | "popUpMenu"): HSUIWindow;
 
     /**
      * Set how the window behaves with Spaces, fullscreen apps and window cycling, from a single behavior name
@@ -15326,14 +15551,14 @@ declare namespace hs.usb {
      * @param listener Called when a matching device event occurs
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "added" | "removed", listener: (device: HSUSBDevice) => void): void;
+    function on(event: HSUSBEvent, listener: (device: HSUSBDevice) => void): void;
 
     /**
      * Remove a previously registered USB device event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "added" | "removed", listener: (device: HSUSBDevice) => void): void;
+    function off(event: HSUSBEvent, listener: (device: HSUSBDevice) => void): void;
 
     /**
      * Register a listener that fires at most once for a USB device event.
@@ -15341,7 +15566,7 @@ declare namespace hs.usb {
      * @param listener Called the next time a matching device event occurs, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "added" | "removed", listener: (device: HSUSBDevice) => void): void;
+    function once(event: HSUSBEvent, listener: (device: HSUSBDevice) => void): void;
 
 }
 
@@ -15362,6 +15587,14 @@ interface HSUSBDevice {
     /** Where the device is attached, if known */
     locationID?: number;
 }
+
+/**
+ * An event name for `hs.usb.on()`, `hs.usb.off()` and `hs.usb.once()`
+ *
+ * - `"added"`: A USB device was connected
+ * - `"removed"`: A USB device was disconnected
+ */
+type HSUSBEvent = "added" | "removed";
 
 /**
  * Module for storing small amounts of data that persists across Hammerspoon restarts.
@@ -15598,14 +15831,14 @@ declare namespace hs.wifi {
      * @param listener Called with an info object describing the event; see the keys listed above
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
+    function on(event: HSWifiEvent, listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
 
     /**
      * Remove a previously registered Wi-Fi event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
+    function off(event: HSWifiEvent, listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
 
     /**
      * Register a listener that fires at most once for a Wi-Fi interface event.
@@ -15613,7 +15846,7 @@ declare namespace hs.wifi {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "powerChange" | "scanCacheUpdated", listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
+    function once(event: HSWifiEvent, listener: (info: {interface: string, rssi?: number, transmitRate?: number}) => void): void;
 
 }
 
@@ -15656,6 +15889,20 @@ interface HSWifiNetwork {
     /** The raw beacon/probe-response data, as byte values (0-255) rather than a string, since it can contain sequences that are unsafe to render as text */
     informationElementData: number[];
 }
+
+/**
+ * An event name for `hs.wifi.on()`, `hs.wifi.off()` and `hs.wifi.once()`
+ *
+ * - `"powerChange"`: The interface was turned on or off
+ * - `"ssidChange"`: The interface joined or left a network
+ * - `"bssidChange"`: The interface moved to a different access point
+ * - `"countryCodeChange"`: The interface's country code changed
+ * - `"linkChange"`: The interface's link went up or down
+ * - `"linkQualityChange"`: The link's signal strength or transmit rate changed
+ * - `"modeChange"`: The interface's operating mode changed, e.g. to or from an ad-hoc (IBSS) network
+ * - `"scanCacheUpdated"`: The interface's cached scan results were updated
+ */
+type HSWifiEvent = "powerChange" | "ssidChange" | "bssidChange" | "countryCodeChange" | "linkChange" | "linkQualityChange" | "modeChange" | "scanCacheUpdated";
 
 /**
  * Module for interacting with windows
@@ -15817,6 +16064,18 @@ declare namespace hs.window {
      */
     let allWindowsIgnore: string[];
 
+    /**
+     * How many seconds changes to a window's frame are animated over, when they don't give a
+     * duration of their own. Defaults to `0.2`, like Hammerspoon 1. Set it to `0` to change frames
+     * straight away.
+     *
+     * This applies to setting a window's `frame`, to `moveAndResize()` without a duration, and to
+     * the layout functions such as `hs.window.moveToLeftHalf()`. Setting a window's `position` or
+     * `size` is never animated. Windows are moved a step at a time through the Accessibility API,
+     * so an application that's slow to respond, or that redraws slowly, animates less smoothly.
+     */
+    let animationDuration: number;
+
 }
 
 /**
@@ -15828,11 +16087,16 @@ declare class HSWindow {
      * Move and resize the window, reporting whether it succeeded
      *
      * The same as setting `frame`, except that the result tells you whether the window accepted
-     * the change.
+     * the change, and you can say how long to animate it for.
+     *
+     * An animated change carries on after this returns. Changing the window's frame again while it
+     * animates takes over from wherever it has got to, and setting its `position` or `size`,
+     * minimizing it or making it fullscreen moves it straight to the frame it was animating to first.
      * @param frame The window's new frame
-     * @returns true if the window was moved and resized, otherwise false
+     * @param duration How many seconds to animate the change over. Leave it out to use `hs.window.animationDuration`, or pass `0` to change the frame straight away
+     * @returns true if the window was moved and resized (or, for an animated change, started moving), otherwise false
      */
-    moveAndResize(frame: HSRect): boolean;
+    moveAndResize(frame: HSRect, duration?: number): boolean;
 
     /**
      * Moves this window to another space, without switching to it. This works for any app's
@@ -16100,7 +16364,8 @@ declare class HSWindow {
     readonly isStandard: boolean;
 
     /**
-     * The window's accessibility role, usually `"AXWindow"`, or null if it can't be read
+     * The window's accessibility role, usually `"AXWindow"`, or null if it can't be read. GNU
+     * Emacs's windows report `"AXTextField"`, but are given `"AXWindow"` here.
      */
     readonly role: string | null;
 
@@ -16117,11 +16382,17 @@ declare class HSWindow {
 
     /**
      * The window's position on screen, as an HSPoint
+     *
+     * While the window is animating to a new frame, this is the position it's animating to.
+     * Setting it ends the animation first.
      */
     position: HSPoint | null;
 
     /**
      * The window's size, as an HSSize
+     *
+     * While the window is animating to a new frame, this is the size it's animating to.
+     * Setting it ends the animation first.
      */
     size: HSSize | null;
 
@@ -16131,6 +16402,11 @@ declare class HSWindow {
      * Setting `frame`, `position` or `size` briefly turns off the owning application's
      * `AXEnhancedUserInterface`, and restores it afterwards. Some applications (Chromium and Electron
      * ones in particular) otherwise animate the change, or end up at the wrong size.
+     *
+     * Setting `frame` animates the window to its new frame over `hs.window.animationDuration`
+     * seconds (`0.2` unless you change it, `0` for no animation). Use `moveAndResize()` to give a
+     * duration for one change. While the window is animating, `frame` is the frame it's animating
+     * to, not wherever it has got to.
      */
     frame: HSRect | null;
 
@@ -16285,14 +16561,14 @@ declare namespace hs.windowfilter {
      * @param listener Called with the application
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function on(event: "inaccessibleApplication", listener: (app: HSApplication) => void): void;
+    function on(event: HSWindowFilterModuleEvent, listener: (app: HSApplication) => void): void;
 
     /**
      * Remove a previously registered window filter module event listener.
      * @param event The event the listener was registered for
      * @param listener The function originally passed to `on`
      */
-    function off(event: "inaccessibleApplication", listener: (app: HSApplication) => void): void;
+    function off(event: HSWindowFilterModuleEvent, listener: (app: HSApplication) => void): void;
 
     /**
      * Register a listener that fires at most once, the next time a window filter module event happens. See `on()` for the events.
@@ -16300,7 +16576,7 @@ declare namespace hs.windowfilter {
      * @param listener Called once, then automatically removed
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function once(event: "inaccessibleApplication", listener: (app: HSApplication) => void): void;
+    function once(event: HSWindowFilterModuleEvent, listener: (app: HSApplication) => void): void;
 
     /**
      * The default window filter: the visible windows of every application, except some whose
@@ -16456,14 +16732,14 @@ declare class HSWindowFilter {
      * @param listener Called with the window, its application's name, and the event's name. Only `windowsChanged` passes `null`s, when there are no windows left
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    on(event: "windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged", listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
+    on(event: HSWindowFilterEvent, listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
 
     /**
      * Removes a listener registered with `on()` or `once()`
      * @param event The event it was registered for
      * @param listener The function originally registered
      */
-    off(event: "windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged", listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
+    off(event: HSWindowFilterEvent, listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
 
     /**
      * Registers a listener that's called once, the next time the event happens, then removed
@@ -16471,7 +16747,7 @@ declare class HSWindowFilter {
      * @param listener Called once
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    once(event: "windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged", listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
+    once(event: HSWindowFilterEvent, listener: (window: HSWindow | null, appName: string | null, event: string) => void): void;
 
     /**
      * Stops calling this filter's listeners, until `resume()`. Its listeners stay registered.
@@ -16626,6 +16902,42 @@ declare class HSWindowFilter {
     readonly isPaused: boolean;
 
 }
+
+/**
+ * An event name for `hs.windowfilter.on()`, `hs.windowfilter.off()` and `hs.windowfilter.once()`
+ *
+ * - `"inaccessibleApplication"`: An application turned the Accessibility API off for itself, so no window filter can see its windows
+ */
+type HSWindowFilterModuleEvent = "inaccessibleApplication";
+
+/**
+ * An event name for `HSWindowFilter.on()`, `HSWindowFilter.off()` and `HSWindowFilter.once()`
+ *
+ * - `"windowCreated"`: A window was created
+ * - `"windowDestroyed"`: A window was destroyed. Only its `id` can still be read
+ * - `"windowMoved"`: A window was moved or resized, including going fullscreen
+ * - `"windowFullscreened"`: A window went fullscreen
+ * - `"windowUnfullscreened"`: A window left fullscreen
+ * - `"windowMinimized"`: A window was minimized
+ * - `"windowUnminimized"`: A window was unminimized
+ * - `"windowHidden"`: A window's application was hidden
+ * - `"windowUnhidden"`: A window's application was unhidden
+ * - `"windowVisible"`: A window became visible: neither minimized nor hidden
+ * - `"windowNotVisible"`: A window stopped being visible: it was minimized or hidden
+ * - `"windowOnScreen"`: A window came on screen: visible, and in a Space currently shown
+ * - `"windowNotOnScreen"`: A window went off screen
+ * - `"windowInCurrentSpace"`: A window is now in a Space currently shown
+ * - `"windowNotInCurrentSpace"`: A window is no longer in a Space currently shown
+ * - `"windowFocused"`: A window gained focus
+ * - `"windowUnfocused"`: A window lost focus
+ * - `"windowTitleChanged"`: A window's title changed
+ * - `"windowAllowed"`: A window is now allowed, emitted before any other event about it
+ * - `"windowRejected"`: A window is no longer allowed, or was destroyed, emitted after the events that caused it
+ * - `"hasWindow"`: The filter allows a window, having allowed none
+ * - `"hasNoWindows"`: The filter no longer allows any windows
+ * - `"windowsChanged"`: The set of allowed windows changed
+ */
+type HSWindowFilterEvent = "windowCreated" | "windowDestroyed" | "windowMoved" | "windowFullscreened" | "windowUnfullscreened" | "windowMinimized" | "windowUnminimized" | "windowHidden" | "windowUnhidden" | "windowVisible" | "windowNotVisible" | "windowOnScreen" | "windowNotOnScreen" | "windowInCurrentSpace" | "windowNotInCurrentSpace" | "windowFocused" | "windowUnfocused" | "windowTitleChanged" | "windowAllowed" | "windowRejected" | "hasWindow" | "hasNoWindows" | "windowsChanged";
 
 /**
  * A connection to a SQLite database, as Node's `DatabaseSync` from `require('node:sqlite')`.

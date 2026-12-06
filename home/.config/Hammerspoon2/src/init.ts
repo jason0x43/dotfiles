@@ -16,6 +16,17 @@ hs.permissions.requestNotifications().then((granted) => {
 	}
 });
 
+// Sending keystrokes (used to switch Spaces after moving a window) needs the
+// event-posting permission, which macOS keeps separate from Accessibility.
+// macOS only applies it after Hammerspoon 2 restarts.
+if (!hs.permissions.checkEventPosting()) {
+	hs.permissions.requestEventPosting();
+	logger.w(
+		"Event posting isn't allowed, so moving a window to another Space won't follow it; " +
+			"grant it in System Settings, then restart Hammerspoon 2",
+	);
+}
+
 // Rebuild the config when a TypeScript source changes, and reload it when the
 // compiled output, settings or icons change. (Running `npm run watch` instead
 // also works: its output triggers the reload.)
