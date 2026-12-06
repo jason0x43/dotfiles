@@ -132,6 +132,7 @@ load("pi-status");
 load("bcvpn-status");
 load("airdrop");
 load("jira-monitor");
+load("mic-mute");
 
 if (failed.length > 0) {
 	alert(`Hammerspoon config loaded with errors in: ${failed.join(", ")}`, 5);
