@@ -15,6 +15,10 @@ export interface WorkUrl {
 
 export interface Settings {
 	workUrls?: WorkUrl[];
+	/** The work VPN's HTTP proxy, used by the Chrome that work URLs open in */
+	vpnProxy?: string;
+	/** A PAC file choosing which hosts use vpnProxy (a leading ~ is the home directory); without it, all of them do */
+	vpnPacFile?: string;
 	hass_token?: string;
 	hassToken?: string;
 	hass_url?: string;

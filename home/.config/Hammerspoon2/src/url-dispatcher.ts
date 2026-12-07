@@ -2,25 +2,37 @@
 // Spoon: Hammerspoon 2 registers as the default http/https handler and routes
 // each URL by the rules below.
 
-import {
-	connect as connectBcvpn,
-	state as bcvpnState,
-	Status as BcvpnStatus,
-} from "./bcvpn-status";
 import { createLogger } from "./log";
 import { settings } from "./settings";
 import { HOME, run } from "./util";
+import { vpn } from "./vpn";
 
 const logger = createLogger("url-dispatcher");
 
 const DEFAULT_BROWSER = "com.apple.Safari";
 
-// Work URLs open in a separate Chrome instance that sends everything through
-// the bcvpn proxy (the containerized work VPN; see bcvpn-status.ts and
-// /Applications/Chrome Work.app). It has its own user data directory because
-// Chrome only reads --proxy-server when an instance starts.
+// Work URLs open in a separate Chrome instance that sends work hosts through
+// the work VPN's proxy (see /Applications/Chrome Work.app) and everything
+// else direct. It has its own user data directory because Chrome only reads
+// proxy flags when an instance starts.
 const VPN_CHROME_DIR = `${HOME}/Library/Application Support/Google/Chrome-Work`;
-const VPN_PROXY = "http://127.0.0.1:8888";
+const VPN_PROXY = settings.vpnProxy ?? "http://127.0.0.1:8888";
+// Which hosts use the proxy. Chrome ignores file:// PAC URLs, so it's passed
+// as a data: URL. Without it, everything goes through the proxy.
+const VPN_PAC_FILE = settings.vpnPacFile?.replace(/^~(?=\/|$)/, HOME);
+
+/** Chrome's proxy flag for the VPN instance, read at each launch. */
+function vpnProxyArg(): string {
+	const pac =
+		VPN_PAC_FILE && hs.fs.exists(VPN_PAC_FILE) ? hs.fs.read(VPN_PAC_FILE, 0, 0) : null;
+	if (!pac) {
+		if (VPN_PAC_FILE) {
+			logger.w(`Couldn't read ${VPN_PAC_FILE}; proxying everything`);
+		}
+		return `--proxy-server=${VPN_PROXY}`;
+	}
+	return `--proxy-pac-url=data:application/x-javascript-config;base64,${hs.hashing.base64Encode(pac)}`;
+}
 
 interface Rule {
 	/** Matched (unanchored) against the URL */
@@ -33,23 +45,23 @@ interface Rule {
 const CONNECT_ACTION = "connect";
 
 /**
- * Warn when bcvpn isn't connected, since pages won't load until it is. The
- * notification's Connect button connects it.
+ * Warn when the work VPN isn't connected, since pages won't load until it is.
+ * The notification's Connect button connects it.
  */
 function warnIfVpnDown(): void {
-	const status = bcvpnState.current?.status;
-	if (!status || status === BcvpnStatus.Connected || bcvpnState.pendingAction) {
+	const current = vpn();
+	if (!current || current.isConnected() !== false) {
 		return;
 	}
 
 	hs.notify
 		.create({
-			title: "bcvpn isn't connected",
-			body: "Work links open in VPN Chrome, which can't load pages until bcvpn connects.",
+			title: `${current.name} isn't connected`,
+			body: `Work links open in VPN Chrome, which can't load pages until ${current.name} connects.`,
 			actions: [{ identifier: CONNECT_ACTION, title: "Connect" }],
 			callback: (response) => {
 				if (response.actionIdentifier === CONNECT_ACTION) {
-					connectBcvpn();
+					current.connect();
 				}
 			},
 		})
@@ -68,7 +80,7 @@ function openInVpnChrome(url: string): void {
 		"Google Chrome",
 		"--args",
 		`--user-data-dir=${VPN_CHROME_DIR}`,
-		`--proxy-server=${VPN_PROXY}`,
+		vpnProxyArg(),
 		"--no-first-run",
 		"--no-default-browser-check",
 		url,

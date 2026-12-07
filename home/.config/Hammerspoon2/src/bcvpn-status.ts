@@ -2,6 +2,7 @@
 // $PATH): shows the tunnel's state and connects or disconnects it.
 
 import { loadIcon, notify, run, runDetached } from "./util";
+import { registerVpn } from "./vpn";
 
 const REFRESH_INTERVAL_SECONDS = 10;
 const ICON_SIZE = 18;
@@ -223,7 +224,7 @@ async function runVpnCommand(action: Action): Promise<void> {
 }
 
 /** Connect bcvpn, unless it's connected or a command is already running. */
-export function connect(): void {
+function connect(): void {
 	if (state.pendingAction || state.current?.status === Status.Connected) {
 		return;
 	}
@@ -252,6 +253,16 @@ function buildMenu(): HSMenuItem[] {
 
 	return items;
 }
+
+// Let work URLs check and connect bcvpn
+registerVpn({
+	name: "bcvpn",
+	isConnected: () =>
+		state.current && !state.pendingAction
+			? state.current.status === Status.Connected
+			: undefined,
+	connect,
+});
 
 const menubar = hs.menubar.create();
 menubar.setMenu(buildMenu);
