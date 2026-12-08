@@ -162,7 +162,7 @@ export function moveBy(dx: number, dy: number): void {
 		y = Math.max(sf.y, Math.min(frame.y + dy, maxY));
 	}
 
-	win.position = new HSPoint(x, y);
+	win.frame = new HSRect(x, y, frame.w, frame.h);
 }
 
 /**
