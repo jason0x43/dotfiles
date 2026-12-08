@@ -6,16 +6,29 @@ Dotfiles! Err...yay!
 
 I spend most of my time in the terminal.
 
-Terminal: [wezterm](https://wezfurlong.org/wezterm/) Shell:
-[fish](https://fishshell.com), Editor: [neovim](http://neovim.io)
+- Terminal: [Rex](https://www.superlogical.com/rex)
+- Shell: [zsh](https://www.zsh.org) with a [starship](https://starship.rs)
+  prompt. The [fish](https://fishshell.com) config is still maintained.
+- Editor: [neovim](https://neovim.io)
+- macOS automation: [Hammerspoon 2](https://www.hammerspoon.org)
+
+Configs for other tools I've used or still use occasionally (ghostty, kitty,
+wezterm, tmux, zellij, nushell) are kept too.
+
+### Zsh
+
+`~/.zshenv` sets `ZDOTDIR=~/.config/zsh`. `.zshrc` sources `conf.d/*.zsh` in
+name order, and `60-plugins.zsh` (line editor plugins) has to stay last.
+Plugins are plain git clones fetched with `zfetch` into
+`$XDG_DATA_HOME/zsh/plugins`; there's no plugin manager.
 
 ## Paths
 
 The location of my dotfiles is specified by the `DOTFILES` environment variable,
 set to `~/.dotfiles` by default. Things that shouldn’t be in the repo, like
 sensitive or host-specific information, live alongside the managed files in
-`~/.config` (for example `~/.config/git/local` or
-`~/.config/fish/conf.d/99_local_*.fish`). Add them to `dotfiles ignore` so
+`~/.config` (for example `~/.config/git/local`,
+`~/.config/zsh/local/zshrc`, or `~/.config/fish/conf.d/99_local_*.fish`). Add them to `dotfiles ignore` so
 `dotfiles status` hides them and `dotfiles import` and git skip them.
 
 Git doesn't support environment variable expansion in `include` statements in
@@ -49,12 +62,12 @@ The `bin/dotfiles` script manages the links:
   the top-level directories in `home/` (e.g. `~/.config`), only descending into
   directories that also exist in the repo.
 
+- `dotfiles ignore <path>...` — hide local files from `status`
+
 `sync`, `import`, and `forget` take `-n`/`--dry-run`.
 
 A `pre-push` hook in `.githooks/` fails the push if `dotfiles status` isn't
 clean. Enable it in a clone with `git config core.hooksPath .githooks`.
-
-- `dotfiles ignore <path>...` — hide local files from `status`
 
 Files that git ignores are never linked or listed as untracked. There are two
 places for ignore rules:
@@ -72,5 +85,6 @@ file. `status` reports these as conflicts; `dotfiles import -f <path>` keeps the
 local version, and `dotfiles sync -f` keeps the repo's.
 
 `dotfiles update [module...]` installs core homebrew packages and updates
-tools and plugins (`dotfiles update --list` shows the modules). On a new
-machine, run `dotfiles sync && dotfiles update`.
+tools and plugins (`dotfiles update --list` shows the modules). Its `launchd`
+module installs the macOS LaunchAgents in `launchd/`. On a new machine, run
+`dotfiles sync && dotfiles update`.
