@@ -13,7 +13,7 @@ export interface RunResult {
  */
 export async function run(path: string, args: string[] = []): Promise<RunResult> {
 	try {
-		return await hs.task.runAsync(path, args, {}, () => {});
+		return await hs.task.runAsync(path, args);
 	} catch (err) {
 		// runAsync rejects with an Error carrying exitCode, stdout and stderr
 		// on a non-zero exit

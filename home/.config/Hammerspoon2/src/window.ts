@@ -204,18 +204,15 @@ export async function moveToSpace(direction: "next" | "prev"): Promise<void> {
  */
 export function moveToScreen(direction: "east" | "west"): void {
 	const win = hs.window.focusedWindow();
-	const frame = win?.frame;
 	const screen = win?.screen;
-	if (!win || !frame || !screen) {
+	if (!win || !screen) {
 		return;
 	}
 
 	const target = direction === "east" ? screen.toEast() : screen.toWest();
-	if (!target) {
-		return;
+	if (target) {
+		win.moveToScreen(target);
 	}
-
-	win.frame = frame.toUnitRect(screen.frame).fromUnitRect(target.frame);
 }
 
 /**

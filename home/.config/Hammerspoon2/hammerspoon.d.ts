@@ -6473,7 +6473,8 @@ declare namespace hs.hashing {
 
 /**
  * Information about this Mac's hardware and how busy it is (CPU and memory usage, load
- * average, swap and memory pressure), and whether it is in light or dark mode.
+ * average, swap and memory pressure), how long since someone last used it, and whether it is
+ * in light or dark mode.
  *
  * Every reading is a single cheap system call, so to monitor something over time, read it from
  * an `hs.timer`. The exception is CPU usage, which macOS only reports as running totals: a
@@ -6560,6 +6561,15 @@ declare namespace hs.hostinfo {
      * @returns The 1, 5 and 15 minute load averages, or `null` if macOS wouldn't say
      */
     function loadAverage(): number[] | null;
+
+    /**
+     * How long it has been since the last keyboard, mouse, trackpad or other input, in seconds.
+     *
+     * This is the same measure macOS uses to decide when to dim the display or start the screen
+     * saver. Input that apps synthesize (including `hs.eventtap`'s) counts as input too.
+     * @returns Seconds since the last input, with a fractional part, or `null` if macOS wouldn't say
+     */
+    function idleTime(): number | null;
 
     /**
      * How short of memory the system is right now, as macOS judges it. This is the same
@@ -7878,6 +7888,9 @@ declare namespace hs.keycodes {
 
     /**
      * Returns the localized names of all currently enabled input methods.
+     *
+     * Includes both input methods with modes (e.g. each of Japanese's Hiragana and Katakana) and
+     * input methods with a single mode.
      * @returns An array of input method name strings. May be empty if none are enabled.
      */
     function methods(): string[];
@@ -7891,6 +7904,9 @@ declare namespace hs.keycodes {
 
     /**
      * Switches the active input method to the one with the given localized name.
+     *
+     * The app with keyboard focus is asked to switch, the way the Input menu does it, so the
+     * input method is ready for typing straight away even though Hammerspoon isn't focused.
      * @param methodName The localized name of the input method to activate. Use `methods()` to enumerate valid names.
      * @returns `true` if the method was found and selected, `false` otherwise.
      */
@@ -7898,6 +7914,10 @@ declare namespace hs.keycodes {
 
     /**
      * Switches the active input source to the one with the given reverse-DNS identifier.
+     *
+     * When the source is an input method, the app with keyboard focus is asked to switch, the way
+     * the Input menu does it, so the input method is ready for typing straight away even though
+     * Hammerspoon isn't focused.
      * @param sourceID The input source ID to activate (e.g. `"com.apple.keylayout.British"`). Use `currentSourceID()` to see the current value.
      * @returns `true` if the source was found and selected, `false` otherwise.
      */
@@ -12721,6 +12741,88 @@ interface HSSpeechVoice {
 }
 
 /**
+ * What every loaded Spoon has: the details `hs.spoons.load()` sets on it from its `spoon.json`.
+ */
+interface HSSpoon {
+    /** The Spoon's name */
+    readonly name: string;
+    /** Who wrote the Spoon */
+    readonly author: string;
+    /** The Spoon's version */
+    readonly version: string;
+    /** What the Spoon does */
+    readonly description: string;
+}
+
+/**
+ * A hotkey for one of a Spoon's actions, as `[mods, key, message]` or `{ mods, key, message }`.
+ * `message` is optional: a string is shown when the hotkey is pressed, and `true` shows the
+ * action's own message.
+ */
+type HSSpoonHotkey = [mods: string[], key: string | number, message?: string | boolean] | { mods: string[]; key: string | number; message?: string | boolean };
+
+/**
+ * The methods `hs.spoons.load()` gives a Spoon that exports `bindings`, whose actions are `Action`.
+ */
+interface HSSpoonHotkeyMethods<Action extends string> {
+    /**
+     * Binds hotkeys to the Spoon's actions. A hotkey of `null` or `false` unbinds the action's hotkey.
+     * @param mapping The hotkey for each action, keyed by the action's name
+     * @returns The Spoon, so calls can be chained
+     */
+    bindHotkeys(mapping: { [A in Action]?: HSSpoonHotkey | null | false }): this;
+
+    /**
+     * Unbinds the hotkeys of some or all of the Spoon's actions.
+     * @param actions The actions whose hotkeys to unbind, or all of them if it's left out
+     * @returns The Spoon, so calls can be chained
+     */
+    unbindHotkeys(actions?: Action[]): this;
+}
+
+/**
+ * The Spoon whose init.js exports `Exports`, once `hs.spoons.load()` has loaded it. A Spoon's
+ * init.d.ts registers itself as `HSSpoons[name]: HSSpoonOf<typeof its exports>`.
+ */
+type HSSpoonOf<Exports> = HSSpoon & (Exports extends { bindings: infer Bindings }
+    ? Omit<Exports, keyof HSSpoon | "bindHotkeys" | "unbindHotkeys"> & HSSpoonHotkeyMethods<Extract<keyof Bindings, string>>
+    : Omit<Exports, keyof HSSpoon>);
+
+/**
+ * The Spoons that ship type declarations, keyed by name. Each Spoon's init.d.ts adds itself, with
+ * `declare global { interface HSSpoons { Name: HSSpoonOf<...> } }`, so including `Spoons/*\/init.d.ts`
+ * in your tsconfig.json types `hs.spoons.load("Name")`, `hs.spoons.use("Name", ...)` and
+ * `hs.spoons.Name`.
+ */
+interface HSSpoons {}
+
+/**
+ * A Spoon that doesn't ship type declarations: its details, and anything else.
+ */
+type HSUntypedSpoon = HSSpoon & { [property: string]: any };
+
+/**
+ * The Spoon named `Name`: its declared type if it ships one, or else `HSUntypedSpoon`.
+ */
+type HSSpoonNamed<Name extends string> = Name extends keyof HSSpoons ? HSSpoons[Name] : HSUntypedSpoon;
+
+/**
+ * The settings `hs.spoons.use()`'s `config` can set on the Spoon named `Name`: the properties it
+ * exports that aren't methods.
+ */
+type HSSpoonConfig<Name extends string> = Name extends keyof HSSpoons
+    ? { [K in keyof HSSpoons[Name] as K extends keyof HSSpoon ? never : HSSpoons[Name][K] extends (...args: any[]) => any ? never : K]?: HSSpoons[Name][K] }
+    : Record<string, any>;
+
+/**
+ * The hotkeys `hs.spoons.use()`'s `hotkeys` can bind for the Spoon named `Name`: what its
+ * `bindHotkeys()` takes.
+ */
+type HSSpoonHotkeys<Name extends string> = Name extends keyof HSSpoons
+    ? (HSSpoons[Name] extends { bindHotkeys(mapping: infer Mapping): any } ? Mapping : Record<string, any>)
+    : Record<string, any>;
+
+/**
  * Load, install and update Spoons - packaged, reusable pieces of configuration.
  *
  * Spoons live in the `Spoons` directory inside your config directory. Every Spoon you load is
@@ -12798,10 +12900,10 @@ declare namespace hs.spoons {
      * @returns Whatever the Spoon's `init.js` assigned to `module.exports`
      * @throws {Error} Throws an Error on failure; wrap calls in try/catch to handle it.
      */
-    function load(name: string, options?: {
+    function load<Name extends string>(name: Name, options?: {
         /** A directory to load the Spoon from instead of `Spoons/`. A relative path is relative to your config directory, and `~` is your home directory. */
         path?: string;
-    } | null): Object;
+    } | null): HSSpoonNamed<Name>;
 
     /**
      * Download a Spoon and install it into the `Spoons` directory. It isn't loaded: call
@@ -12921,7 +13023,7 @@ declare namespace hs.spoons {
      * @param options How to install, load and configure the Spoon
      * @returns Resolves with the Spoon once it's loaded and configured, or null if `disable` is true
      */
-    function use(name: string, options?: {
+    function use<Name extends string>(name: Name, options?: {
         /** Where to install the Spoon from if it isn't installed, as for `hs.spoons.install()` */
         source?: string;
         /** The branch, tag or commit to install from, as for `hs.spoons.install()` */
@@ -12931,16 +13033,16 @@ declare namespace hs.spoons {
         /** A directory to load the Spoon from instead (relative to your config directory), as for `hs.spoons.load()`. Takes precedence over `source`, `ref` and `sha256` */
         path?: string;
         /** Properties to set on the Spoon's object; which ones it reads is up to the Spoon */
-        config?: Record<string, any>;
+        config?: HSSpoonConfig<Name>;
         /** Passed to the Spoon's `bindHotkeys()`, or `"default"` passes its `defaultHotkeys` */
-        hotkeys?: Record<string, any> | "default";
+        hotkeys?: HSSpoonHotkeys<Name> | "default";
         /** Called with the Spoon after it's configured */
-        fn?: (spoon: Object) => void;
+        fn?: (spoon: HSSpoonNamed<Name>) => void;
         /** `true` calls the Spoon's `start()` last */
         start?: boolean;
         /** `true` does nothing at all, which is easier than commenting the call out */
         disable?: boolean;
-    }): Promise<Object | null>;
+    }): Promise<HSSpoonNamed<Name> | null>;
 
     /**
      * Whether `update()` or `updateAll()` is running. It stays true for the whole of an
@@ -13566,7 +13668,7 @@ declare namespace hs.task {
      * @param args - Array of arguments
      * @param options - Options object or legacy callback
      * @param legacyStreamCallback - Legacy streaming callback
-     * @returns The task's result. If the task exits with a non-zero status or is killed by a signal, the promise rejects with an Error that also has the result's exitCode, stdout, stderr and reason. If the program could not be started, the promise rejects with an Error whose reason is "launchFailed"
+     * @returns The task's result. If the task exits with a non-zero status or is killed by a signal, the promise rejects with an Error that also has the result's exitCode, stdout, stderr and reason. If the program could not be started, the promise rejects with an Error whose reason is "launchFailed". If the task runs for longer than `options.timeout`, the promise rejects as soon as the time runs out, with an Error whose code is "ETIMEDOUT" and reason is "timeout", and whose stdout and stderr hold the output so far
      */
     function runAsync(launchPath: string, args: string[], options?: Object|Function, legacyStreamCallback?: Function): Promise<{exitCode: number, stdout: string, stderr: string}>;
 
@@ -13624,6 +13726,12 @@ declare class HSTask {
      * Terminate the task with extreme prejudice (send SIGKILL)
      */
     kill9(): void;
+
+    /**
+     * Terminate the task and the processes it started (send SIGTERM to its process group, then SIGKILL to any that are still running 5 seconds later)
+     * @remarks Use this when the task starts other processes, as `/bin/sh -c` does for anything more than a single command. `terminate()` signals only the task's own process, so the processes it started keep running and, while they hold its output open, the task doesn't finish. A process that puts itself in a new process group or session, as a daemon does, isn't signalled.
+     */
+    terminateProcessGroup(): void;
 
     /**
      * Interrupt the task (send SIGINT)
@@ -13744,6 +13852,13 @@ declare class TaskBuilder {
      * @returns This builder, for chaining
      */
     withInput(input: string): TaskBuilder;
+
+    /**
+     * Set the most time the task may run for when it is run with run(). A task made with build() can be given a timeout with waitUntilExit() and terminateProcessGroup(), so build() throws if this has been set
+     * @param seconds - The most time the task may run for, in seconds (see the timeout option of `hs.task.runAsync()`)
+     * @returns This builder, for chaining
+     */
+    withTimeout(seconds: number): TaskBuilder;
 
     /**
      * Build and run the task
@@ -15682,6 +15797,98 @@ declare namespace hs.userdefaults {
 }
 
 /**
+ * Listen for spoken commands.
+ *
+ * Create a listener with the phrases it should recognise, give it a callback and start it. When
+ * the user says one of the phrases, the callback is called with the phrase that was recognised.
+ * Recognition is limited to the listener's commands, so short phrases are recognised quickly and
+ * reliably, and nothing else that is said is reported.
+ *
+ * Speech is recognised on this Mac by macOS's speech recognition service, using the default input
+ * device. The first time a listener starts, macOS may download speech recognition assets for the
+ * user's language, and may ask for permission to use the microphone.
+ *
+ * ## Quick start
+ *
+ * ```js
+ * const listener = hs.voicecontrol.create(["open terminal", "what time is it"])
+ * listener.setCallback(command => {
+ *     if (command === "open terminal") hs.application.launchOrFocus("com.apple.Terminal")
+ *     if (command === "what time is it") hs.speech.speak(new Date().toLocaleTimeString())
+ * })
+ * listener.start()
+ * ```
+ */
+declare namespace hs.voicecontrol {
+    /**
+     * Creates a listener for spoken commands. Call `setCallback()` and `start()` on it to begin
+     * recognising them.
+     * @remarks A started listener, and its callback, stay alive until it's stopped, even if you don't keep a reference to it
+     * @param commands The phrases to listen for. They can also be set later with the listener's `commands` property
+     * @returns A new listener, or `null` if macOS's speech recognition isn't available
+     */
+    function create(commands?: string[]): HSVoiceListener | null;
+
+}
+
+/**
+ * A listener for spoken commands. Create one with `hs.voicecontrol.create()`.
+ *
+ * While it's listening, saying one of its `commands` calls its callback with that command. Its
+ * properties can be changed while it's listening, and take effect straight away.
+ */
+declare class HSVoiceListener {
+    /**
+     * Sets the function called when one of the listener's commands is recognised.
+     * @param fn Called with the command that was recognised, exactly as it appears in `commands`, and this listener
+     * @returns self, for chaining
+     */
+    setCallback(fn: (command: string, listener: HSVoiceListener) => void): HSVoiceListener;
+
+    /**
+     * Starts listening for commands.
+     * @remarks A started listener, and its callback, stay alive until it's stopped, even if you don't keep a reference to it
+     * @returns self, for chaining
+     */
+    start(): HSVoiceListener;
+
+    /**
+     * Stops listening for commands.
+     * @returns self, for chaining
+     */
+    stop(): HSVoiceListener;
+
+    /**
+     * A unique identifier for this listener.
+     */
+    readonly identifier: string;
+
+    /**
+     * The phrases this listener recognises. Values that aren't strings or numbers, and
+     * empty strings, are ignored.
+     */
+    commands: string[];
+
+    /**
+     * Whether the listener only recognises commands while Hammerspoon 2 is the frontmost app.
+     * Defaults to `false`.
+     */
+    foregroundOnly: boolean;
+
+    /**
+     * Whether other apps' speech recognizers are blocked while this listener is listening.
+     * Defaults to `false`.
+     */
+    blocksOtherRecognizers: boolean;
+
+    /**
+     * Whether the listener is listening for commands.
+     */
+    readonly isListening: boolean;
+
+}
+
+/**
  * Control and query Wi-Fi interfaces, scan for networks, and watch for Wi-Fi events.
  *
  * Built on CoreWLAN. Fields that reveal network identity — `ssid`, `bssid`, `countryCode`,
@@ -15929,10 +16136,9 @@ declare namespace hs.window {
     /**
      * Get the window with the given ID
      *
-     * This is much faster than searching `allWindows()` for the ID, because it only asks the
-     * application that owns the window for its windows. Like `allWindows()`, this can find
-     * minimized windows, windows of hidden applications, and windows in native fullscreen and on
-     * other Spaces, with the same limitation.
+     * Like `allWindows()`, this can find minimized windows, windows of hidden applications, and
+     * windows in native fullscreen and on other Spaces, with the same limitation. A window
+     * Hammerspoon isn't already watching is looked for in the application that owns it.
      * @param id The window's ID (see the `id` property on `hs.window` objects)
      * @returns The window, or null if there is no window with that ID
      */
@@ -15941,12 +16147,20 @@ declare namespace hs.window {
     /**
      * Get all windows from all applications
      *
+     * Hammerspoon watches every application's windows from the moment `hs.window`, or anything
+     * else that needs windows, is first used, so this returns straight away, without waiting for
+     * applications to answer.
+     *
      * This includes windows in native fullscreen and on other Spaces, with one limitation: macOS
      * only reveals a window on a Space that isn't visible if its app has already handed that
-     * window to an accessibility client, e.g. because Hammerspoon listed it while its Space was
-     * visible. A window that no accessibility client has looked at since it was created is
-     * missing until its Space is next visible, unless it's its app's main or focused window,
-     * which are always included.
+     * window to an accessibility client. Every window created while Hammerspoon is watching is
+     * included, as are each app's main and focused windows. A window that was already on
+     * another Space when Hammerspoon started watching, and that no accessibility client has
+     * looked at, is missing until its Space is next visible.
+     *
+     * An app that's too busy to answer (e.g. one whose main thread is stuck on some work) keeps
+     * the windows it had when it last answered, leaving out any that have since closed; a window
+     * it opened in the meantime appears once it answers again.
      * @returns An array of all windows
      */
     function allWindows(): HSWindow[];
@@ -16099,8 +16313,36 @@ declare class HSWindow {
     moveAndResize(frame: HSRect, duration?: number): boolean;
 
     /**
+     * Move the window to another screen, keeping its place on the screen
+     *
+     * The window keeps its position relative to the usable area of the screen (`HSScreen.frame`),
+     * so a window filling the left half of one screen fills the left half of the other. Its size
+     * is scaled with the screen, unless `resize` is `false`, in which case it keeps its size and
+     * its centre keeps its relative position instead.
+     *
+     * The window moves from the screen holding most of it (`screen`). Moving it to that same
+     * screen leaves it where it is, unless `ensureInBounds` brings it on screen.
+     * @param screen The screen to move the window to
+     * @param options How to move the window
+     * @returns true if the window was moved (or, for an animated move, started moving), otherwise false
+     */
+    moveToScreen(screen: HSScreen, options?: {
+        /** `false` to keep the window's size, rather than scaling it with the screen. Defaults to `true` */
+        resize?: boolean;
+        /** `true` to shrink and move the window so that all of it is inside the screen's usable area. Defaults to `false` */
+        ensureInBounds?: boolean;
+        /** How many seconds to animate the move over. Defaults to `hs.window.animationDuration`; `0` moves it straight away */
+        duration?: number;
+    } | null): boolean;
+
+    /**
      * Moves this window to another space, without switching to it. This works for any app's
      * windows, and doesn't use Mission Control.
+     *
+     * If the window is focused, focus passes to the frontmost other window on the space it
+     * leaves (or to no window at all, if there isn't one), as when you drag a window to another
+     * desktop in Mission Control. When you next switch to the space the window was moved to,
+     * its app is activated there with the window in front.
      *
      * Only windows on a desktop can be moved, and only to a desktop - not to or from a
      * fullscreen space. Windows set to appear on every space can't be moved either.
