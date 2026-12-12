@@ -211,7 +211,7 @@ export function moveToScreen(direction: "east" | "west"): void {
 
 	const target = direction === "east" ? screen.toEast() : screen.toWest();
 	if (target) {
-		win.moveToScreen(target);
+		win.moveToScreen(target, { ensureInBounds: true });
 	}
 }
 
