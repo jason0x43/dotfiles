@@ -15,11 +15,23 @@
 #     [claude]
 #     	httpsRemote = git@github-alias:
 #
+# As a hook, this appends export lines to $CLAUDE_ENV_FILE. With --print it
+# writes KEY=value lines to stdout instead, for launchers that start the Claude
+# app with this env (open --env), so the app's own git calls use it too.
+# CLAUDE_IDENTITY=1 marks the env, and CLAUDE_IDENTITY_SSH_AUTH_SOCK keeps the
+# SSH_AUTH_SOCK it replaced, so interactive shells can undo it (see
+# zsh/conf.d/05-claude-identity.zsh and fish/conf.d/06_claude_identity.fish).
+#
 # The keys live in Apple's ssh-agent, loaded from the Keychain at login by
 # launchd/local.ssh-keychain.plist, so nothing prompts. macOS only; elsewhere,
 # or when the keys or agent are missing, this does nothing.
 
-[ -n "$CLAUDE_ENV_FILE" ] || exit 0
+if [ "$1" = --print ]; then
+	print=1
+else
+	[ -n "$CLAUDE_ENV_FILE" ] || exit 0
+	exec >>"$CLAUDE_ENV_FILE"
+fi
 [ "$(uname)" = Darwin ] || exit 0
 
 agent=$HOME/.ssh/apple-agent.sock
@@ -29,29 +41,39 @@ p=$(basename "${CLAUDE_CONFIG_DIR:-claude}" | tr . _)
 sign=$HOME/.ssh/claude_signing.pub
 ssh=$HOME/.ssh/${p}_ssh.pub
 
+emit() {
+	if [ -n "$print" ]; then
+		printf '%s=%s\n' "$1" "$2"
+	else
+		printf "export %s='%s'\n" "$1" "$2"
+	fi
+}
+
 n=0
 cfg() {
-	printf "export GIT_CONFIG_KEY_%d='%s' GIT_CONFIG_VALUE_%d='%s'\n" "$n" "$1" "$n" "$2"
+	emit "GIT_CONFIG_KEY_$n" "$1"
+	emit "GIT_CONFIG_VALUE_$n" "$2"
 	n=$((n + 1))
 }
 
-{
-	echo "export SSH_AUTH_SOCK='$agent'"
-	[ -f "$ssh" ] && echo "export CLAUDE_SSH_KEY='$ssh'"
+emit CLAUDE_IDENTITY 1
+# Keep the original only once, so a resumed session doesn't record ours.
+[ -z "$CLAUDE_IDENTITY" ] && emit CLAUDE_IDENTITY_SSH_AUTH_SOCK "$SSH_AUTH_SOCK"
+emit SSH_AUTH_SOCK "$agent"
+[ -f "$ssh" ] && emit CLAUDE_SSH_KEY "$ssh"
 
-	if [ -f "$sign" ]; then
-		cfg gpg.format ssh
-		cfg gpg.ssh.program "$HOME/.config/claude/bin/claude-ssh-sign"
-		cfg user.signingkey "$sign"
-		cfg commit.gpgsign true
-	fi
+if [ -f "$sign" ]; then
+	cfg gpg.format ssh
+	cfg gpg.ssh.program "$HOME/.config/claude/bin/claude-ssh-sign"
+	cfg user.signingkey "$sign"
+	cfg commit.gpgsign true
+fi
 
-	for u in git@github.com: ssh://git@github.com/ $(git config --global --includes --get-all claude.httpsRemote); do
-		cfg url.https://github.com/.insteadOf "$u"
-	done
-	# An empty helper clears the ones set in git config (osxkeychain).
-	cfg credential.https://github.com.helper ''
-	cfg credential.https://github.com.helper '!gh auth git-credential'
+for u in git@github.com: ssh://git@github.com/ $(git config --global --includes --get-all claude.httpsRemote); do
+	cfg url.https://github.com/.insteadOf "$u"
+done
+# An empty helper clears the ones set in git config (osxkeychain).
+cfg credential.https://github.com.helper ''
+cfg credential.https://github.com.helper '!gh auth git-credential'
 
-	echo "export GIT_CONFIG_COUNT=$n"
-} >>"$CLAUDE_ENV_FILE"
+emit GIT_CONFIG_COUNT "$n"
