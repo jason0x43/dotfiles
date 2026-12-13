@@ -1,0 +1,38 @@
+#!/bin/sh
+# gpg.ssh.program for Claude sessions (set by ../hooks/claude-identity).
+#
+# GitHub won't put one signing key on two accounts, so the key has to follow
+# the account the commit's email belongs to. When git signs (-Y sign), look up
+# the repo's user.email in git config:
+#
+#   [claude "you@example.com"]
+#   	signingkey = ~/.ssh/claude_other_signing.pub
+#
+# and sign with that key instead of the one git passes with -f (user.signingkey,
+# Claude's default key). Keep these mappings in machine-local git config such
+# as ~/.config/git/local. Other ssh-keygen calls (verify etc.) pass through.
+
+case " $* " in
+*" -Y sign "*) ;;
+*) exec /usr/bin/ssh-keygen "$@" ;;
+esac
+
+email=$(git config --get user.email)
+key=
+[ -n "$email" ] && key=$(git config --type=path --get "claude.$email.signingkey")
+
+if [ -n "$key" ]; then
+	n=$#
+	swap=
+	for a; do
+		if [ -n "$swap" ]; then
+			a=$key
+			swap=
+		fi
+		[ "$a" = -f ] && swap=1
+		set -- "$@" "$a"
+	done
+	shift "$n"
+fi
+
+exec /usr/bin/ssh-keygen "$@"

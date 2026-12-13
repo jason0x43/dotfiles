@@ -1,0 +1,57 @@
+#!/bin/sh
+# SessionStart hook: give Claude its own identity for git and ssh.
+#
+# - Commits are signed with a Claude-only key: ~/.ssh/claude_signing, or the
+#   key mapped to the repo's user.email (see ../bin/claude-ssh-sign).
+# - ssh to servers uses a Claude-only key, ~/.ssh/<profile>_ssh, through the
+#   Match block at the top of ~/.ssh/config, which keys off CLAUDE_SSH_KEY.
+#   <profile> is the name of the Claude config dir with dots as underscores
+#   (~/.config/claude -> claude_ssh, ~/.config/claude.foo -> claude_foo_ssh).
+# - GitHub remotes are rewritten to HTTPS and authenticated with the regular gh
+#   login; the gh wrapper in ~/.local/bin picks the account for the repo.
+#   Remote prefixes other than git@github.com: (e.g. ssh host aliases for
+#   github.com) can be added in machine-local git config, one per line:
+#
+#     [claude]
+#     	httpsRemote = git@github-alias:
+#
+# The keys live in Apple's ssh-agent, loaded from the Keychain at login by
+# launchd/local.ssh-keychain.plist, so nothing prompts. macOS only; elsewhere,
+# or when the keys or agent are missing, this does nothing.
+
+[ -n "$CLAUDE_ENV_FILE" ] || exit 0
+[ "$(uname)" = Darwin ] || exit 0
+
+agent=$HOME/.ssh/apple-agent.sock
+[ -S "$agent" ] || exit 0
+
+p=$(basename "${CLAUDE_CONFIG_DIR:-claude}" | tr . _)
+sign=$HOME/.ssh/claude_signing.pub
+ssh=$HOME/.ssh/${p}_ssh.pub
+
+n=0
+cfg() {
+	printf "export GIT_CONFIG_KEY_%d='%s' GIT_CONFIG_VALUE_%d='%s'\n" "$n" "$1" "$n" "$2"
+	n=$((n + 1))
+}
+
+{
+	echo "export SSH_AUTH_SOCK='$agent'"
+	[ -f "$ssh" ] && echo "export CLAUDE_SSH_KEY='$ssh'"
+
+	if [ -f "$sign" ]; then
+		cfg gpg.format ssh
+		cfg gpg.ssh.program "$HOME/.config/claude/bin/claude-ssh-sign"
+		cfg user.signingkey "$sign"
+		cfg commit.gpgsign true
+	fi
+
+	for u in git@github.com: ssh://git@github.com/ $(git config --global --includes --get-all claude.httpsRemote); do
+		cfg url.https://github.com/.insteadOf "$u"
+	done
+	# An empty helper clears the ones set in git config (osxkeychain).
+	cfg credential.https://github.com.helper ''
+	cfg credential.https://github.com.helper '!gh auth git-credential'
+
+	echo "export GIT_CONFIG_COUNT=$n"
+} >>"$CLAUDE_ENV_FILE"
