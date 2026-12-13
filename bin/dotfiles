@@ -1179,6 +1179,18 @@ def module_claude() -> None:
         run_command(["claude", "update"])
 
 
+@register_module("atuin")
+def module_atuin() -> None:
+    """Update atuin"""
+    atuin_bin = HOME / ".atuin" / "bin"
+    if atuin_bin.is_dir():
+        os.environ["PATH"] = f"{atuin_bin}:{os.environ.get('PATH', '')}"
+
+    if command_exists("atuin"):
+        log("Updating atuin...")
+        run_command(["atuin", "update"])
+
+
 @register_module("hammerspoon", os="macos")
 def module_hammerspoon() -> None:
     """Update hammerspoon config file location"""
