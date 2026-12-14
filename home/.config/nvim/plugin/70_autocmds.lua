@@ -99,7 +99,7 @@ _G.Config.new_autocmd(
 )
 
 -- No filetype event is emitted for Snacks notification history panes
-_G.Config.new_autocmd('BufEnter', '', function()
+_G.Config.new_autocmd('BufEnter', '*', function()
   if vim.o.filetype == 'snacks_notif_history' then
     bare_text()
   end
@@ -221,4 +221,4 @@ end, 'Configure Ghostty scrollback buffers')
 -- Enable treesitter highlighting
 _G.Config.new_autocmd('FileType', '*', function(args)
   pcall(vim.treesitter.start, args.buf)
-end);
+end)

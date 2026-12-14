@@ -58,11 +58,12 @@ vim.o.completeopt = 'menuone,noselect,fuzzy,nosort' -- Use custom behavior
 vim.o.fixendofline = false
 
 -- Formatting while typing
-vim.opt.formatoptions = vim.opt.formatoptions
-  - 't' -- don't auto-wrap text
-  + 'r' -- automatically insert comment leader after CR
-  + 'o' -- automatically insert comment leader for o/O
-  + 'n' -- recognize numbered lists
+vim.opt.formatoptions:remove('t') -- don't auto-wrap text
+vim.opt.formatoptions:append({
+  'r', -- automatically insert comment leader after CR
+  'o', -- automatically insert comment leader for o/O
+  'n', -- recognize numbered lists
+})
 
 -- Use case-insensitive filename completion
 vim.o.wildignorecase = true
@@ -75,7 +76,7 @@ vim.opt.listchars.precedes = '^'
 vim.opt.listchars.extends = '$'
 
 -- Ignore some binary files in the standard vim finder
-vim.opt.wildignore = vim.opt.wildignore + '*.pyc' + '*.obj' + '*.bin' + 'a.out'
+vim.opt.wildignore:append({ '*.pyc', '*.obj', '*.bin', 'a.out' })
 
 -- Use a better default diffing algorithm
 vim.opt.diffopt = vim.opt.diffopt + { 'internal', 'algorithm:patience' }
@@ -165,5 +166,5 @@ if vim.g.neovide then
 end
 
 -- Enable ui2
-require("vim._core.ui2").enable({})
+require('vim._core.ui2').enable({})
 vim.o.cmdheight = 0
