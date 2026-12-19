@@ -169,11 +169,12 @@ export function moveBy(dx: number, dy: number): void {
  * Move the focused window to the next or previous space on its screen, and
  * follow it there.
  */
-export async function moveToSpace(direction: "next" | "prev"): Promise<void> {
+export function moveToSpace(direction: "next" | "prev"): void {
 	const win = hs.window.focusedWindow();
+	const frame = win?.frame;
 	const screen = win?.screen;
 	const current = screen?.currentSpace;
-	if (!win || !screen || !current) {
+	if (!win || !frame || !screen || !current) {
 		logger.w("Couldn't find the focused window's space");
 		return;
 	}
@@ -185,17 +186,31 @@ export async function moveToSpace(direction: "next" | "prev"): Promise<void> {
 		return;
 	}
 
-	try {
-		await win.moveToSpace(target);
-	} catch (err) {
-		logger.e(`Couldn't move window to space ${target.id}: ${err}`);
-		return;
-	}
+	// macOS 27.3 no longer lets apps move other apps' windows between spaces (see
+	// https://github.com/asmvik/yabai/issues/2853), and Hammerspoon 2 has removed
+	// HSWindow.moveToSpace(), so hold the window by its title bar while switching
+	// spaces with ctrl-arrow, which takes it along.
+	// Grab the strip just above the window buttons, far enough in to miss the
+	// resize area at the edge and corner.
+	const { leftMouseDown, leftMouseUp } = hs.eventtap.eventTypes;
+	const cursor = hs.mouse.absolutePosition();
+	const x = frame.x + 30;
+	const y = frame.y + 8;
 
-	// Switch to the space the way ctrl-arrow does (faster than target.goto(),
-	// which goes through Mission Control), then refocus the window there.
+	// Mouse events pick up the modifiers being held, and the hotkey includes ctrl,
+	// which would turn this into a ctrl-click (a right click), so clear them.
+	const postMouse = (type: number) => {
+		const event = hs.eventtap.makeMouseEvent(type, x, y, 0);
+		if (event) {
+			event.flags = [];
+			event.post();
+		}
+	};
+
+	postMouse(leftMouseDown);
 	hs.eventtap.keyStroke(["ctrl", "fn"], direction === "next" ? "right" : "left");
-	hs.timer.doAfter(0.4, () => win.focus());
+	postMouse(leftMouseUp);
+	hs.mouse.setAbsolutePosition(cursor.x, cursor.y);
 }
 
 /**
