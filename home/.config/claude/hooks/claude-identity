@@ -22,6 +22,10 @@
 # SSH_AUTH_SOCK it replaced, so interactive shells can undo it (see
 # zsh/conf.d/05-claude-identity.zsh and fish/conf.d/06_claude_identity.fish).
 #
+# As a hook, it also warns when the desktop app itself is running without this
+# env (an update's relaunch drops it), since the app's own git and ssh calls
+# then go through 1Password.
+#
 # The keys live in Apple's ssh-agent, loaded from the Keychain at login by
 # launchd/local.ssh-keychain.plist, so nothing prompts. macOS only; elsewhere,
 # or when the keys or agent are missing, this does nothing.
@@ -30,7 +34,8 @@ if [ "$1" = --print ]; then
 	print=1
 else
 	[ -n "$CLAUDE_ENV_FILE" ] || exit 0
-	exec >>"$CLAUDE_ENV_FILE"
+	# fd 3 keeps the hook's own stdout, for the warning below
+	exec 3>&1 >>"$CLAUDE_ENV_FILE"
 fi
 [ "$(uname)" = Darwin ] || exit 0
 
@@ -47,6 +52,29 @@ emit() {
 	else
 		printf "export %s='%s'\n" "$1" "$2"
 	fi
+}
+
+# Print the pid of the desktop app this session runs under, if any.
+app_pid() {
+	pid=$PPID
+	while [ "${pid:-0}" -gt 1 ]; do
+		case $(ps -o comm= -p "$pid") in
+		*/Claude.app/Contents/MacOS/Claude)
+			echo "$pid"
+			return
+			;;
+		esac
+		pid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+	done
+}
+
+warn_app() {
+	app=$(app_pid)
+	[ -n "$app" ] || return 0
+	ps eww -o command= -p "$app" | grep -Eq ' CLAUDE_IDENTITY=1( |$)' && return 0
+
+	msg="The Claude app is running without Claude's git/ssh identity, so its own git and ssh calls go through 1Password. To fix it, quit Claude (Cmd-Q) and reopen it with its launcher."
+	printf '{"systemMessage": "%s", "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "%s Tell the user."}}\n' "$msg" "$msg" >&3
 }
 
 n=0
@@ -77,3 +105,4 @@ cfg credential.https://github.com.helper ''
 cfg credential.https://github.com.helper '!gh auth git-credential'
 
 emit GIT_CONFIG_COUNT "$n"
+[ -n "$print" ] || warn_app
