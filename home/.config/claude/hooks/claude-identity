@@ -17,41 +17,57 @@
 #
 # As a hook, this appends export lines to $CLAUDE_ENV_FILE. With --print it
 # writes KEY=value lines to stdout instead, for launchers that start the Claude
-# app with this env (open --env), so the app's own git calls use it too.
+# app with this env (open --env), so the app's own git calls use it too. With
+# --exec <command> [args...] it runs a command with this env; ../shims/git uses
+# that to cover the Claude app when it's opened directly, without a launcher.
 # CLAUDE_IDENTITY=1 marks the env, and CLAUDE_IDENTITY_SSH_AUTH_SOCK keeps the
 # SSH_AUTH_SOCK it replaced, so interactive shells can undo it (see
 # zsh/conf.d/05-claude-identity.zsh and fish/conf.d/06_claude_identity.fish).
 #
-# As a hook, it also warns when the desktop app itself is running without this
-# env (an update's relaunch drops it), since the app's own git and ssh calls
-# then go through 1Password.
+# As a hook, it also warns when the desktop app's own git calls won't use this
+# identity: the app is running without this env, and either the git shim isn't
+# on its PATH or it's a separate instance (--user-data-dir, e.g. Claude Work)
+# whose env an update's relaunch dropped.
 #
 # The keys live in Apple's ssh-agent, loaded from the Keychain at login by
 # launchd/local.ssh-keychain.plist, so nothing prompts. macOS only; elsewhere,
 # or when the keys or agent are missing, this does nothing.
 
-if [ "$1" = --print ]; then
-	print=1
-else
+mode=hook
+case $1 in
+--print) mode=print ;;
+--exec)
+	mode=exec
+	shift
+	;;
+esac
+
+# Nothing to set up: run the command as is in exec mode, else do nothing.
+skip() {
+	[ "$mode" = exec ] && exec "$@"
+	exit 0
+}
+
+if [ "$mode" = hook ]; then
 	[ -n "$CLAUDE_ENV_FILE" ] || exit 0
 	# fd 3 keeps the hook's own stdout, for the warning below
 	exec 3>&1 >>"$CLAUDE_ENV_FILE"
 fi
-[ "$(uname)" = Darwin ] || exit 0
+[ "$(uname)" = Darwin ] || skip "$@"
 
 agent=$HOME/.ssh/apple-agent.sock
-[ -S "$agent" ] || exit 0
+[ -S "$agent" ] || skip "$@"
 
 p=$(basename "${CLAUDE_CONFIG_DIR:-claude}" | tr . _)
 sign=$HOME/.ssh/claude_signing.pub
 ssh=$HOME/.ssh/${p}_ssh.pub
 
 emit() {
-	if [ -n "$print" ]; then
-		printf '%s=%s\n' "$1" "$2"
-	else
-		printf "export %s='%s'\n" "$1" "$2"
-	fi
+	case $mode in
+	print) printf '%s=%s\n' "$1" "$2" ;;
+	exec) export "$1=$2" ;;
+	*) printf "export %s='%s'\n" "$1" "$2" ;;
+	esac
 }
 
 # Print the pid of the desktop app this session runs under, if any.
@@ -73,11 +89,22 @@ warn_app() {
 	[ -n "$app" ] || return 0
 	ps eww -o command= -p "$app" | grep -Eq ' CLAUDE_IDENTITY=1( |$)' && return 0
 
-	msg="The Claude app is running without Claude's git/ssh identity, so its own git and ssh calls go through 1Password. To fix it, quit Claude (Cmd-Q) and reopen it with its launcher."
+	# The default instance gets the identity from the git shim, which is on this
+	# session's PATH when the app found it in the login shell's.
+	fix="reopen it"
+	if ps -o command= -p "$app" | grep -Eq -- '--user-data-dir=.*/Claude\.[^/]+$'; then
+		fix="reopen it with its launcher"
+	else
+		case :$PATH: in *:"$HOME/.config/claude/shims":*) return 0 ;; esac
+	fi
+
+	msg="The Claude app is running without Claude's git/ssh identity, so its own git calls go through 1Password. To fix it, quit Claude (Cmd-Q) and $fix."
 	printf '{"systemMessage": "%s", "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "%s Tell the user."}}\n' "$msg" "$msg" >&3
 }
 
 n=0
+# The app sets some git config this way itself; add to it.
+[ "$mode" = exec ] && n=${GIT_CONFIG_COUNT:-0}
 cfg() {
 	emit "GIT_CONFIG_KEY_$n" "$1"
 	emit "GIT_CONFIG_VALUE_$n" "$2"
@@ -105,4 +132,7 @@ cfg credential.https://github.com.helper ''
 cfg credential.https://github.com.helper '!gh auth git-credential'
 
 emit GIT_CONFIG_COUNT "$n"
-[ -n "$print" ] || warn_app
+case $mode in
+exec) exec "$@" ;;
+hook) warn_app ;;
+esac

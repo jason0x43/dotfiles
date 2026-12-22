@@ -1,0 +1,27 @@
+#!/bin/sh
+# git for the Claude app: adds Claude's git/ssh identity (../hooks/claude-identity)
+# unless it's already in the env, as it is in Claude's sessions and when one of
+# the Claude launchers started the app.
+#
+# The app uses the first git on the login shell's PATH, and
+# zsh/conf.d/05-claude-identity.zsh puts this directory there only for the app.
+
+# Take this directory off PATH to find the real git.
+dir=$HOME/.config/claude/shims
+p=:$PATH:
+while :; do
+	case $p in
+	*:"$dir":*) p=${p%%:"$dir":*}:${p#*:"$dir":} ;;
+	*) break ;;
+	esac
+done
+p=${p#:}
+PATH=${p%:}
+export PATH
+
+git=$(command -v git) || {
+	echo "claude git shim: git not found" >&2
+	exit 127
+}
+[ -n "$CLAUDE_IDENTITY" ] && exec "$git" "$@"
+exec "$HOME/.config/claude/hooks/claude-identity" --exec "$git" "$@"

@@ -1,3 +1,11 @@
+# Shells you type in shouldn't have the git shim the Claude app uses (see
+# ~/.config/zsh/conf.d/05-claude-identity.zsh).
+if status is-interactive; and not set -q CLAUDECODE
+    if set -l i (contains -i -- $HOME/.config/claude/shims $PATH)
+        set -e PATH[$i]
+    end
+end
+
 # The Claude launchers start the Claude app with Claude's own git/ssh identity
 # (see ~/.config/claude/hooks/claude-identity), and shells in the app's Terminal
 # panel inherit it. Undo it there, so commands typed by hand use your own
