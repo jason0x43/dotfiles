@@ -346,71 +346,90 @@ async function openActivityMonitor(tab: number): Promise<void> {
 
 // Menu
 
-const info = (title: string): HSMenuItem => ({ title, disabled: true });
+/** A menu line labelled with an SF Symbol, and named in its tooltip. */
+function iconItem(symbol: string, name: string, title: string, action?: string, fn?: () => void): HSMenuItem {
+	const item: HSMenuItem = { title, tooltip: action ? `${name} (${action})` : name };
+	const icon = HSImage.fromSymbol(symbol);
+	if (icon) {
+		icon.template = true;
+		item.icon = icon;
+	} else {
+		item.title = `${name}: ${title}`;
+	}
+	if (fn) {
+		item.fn = fn;
+	} else {
+		item.disabled = true;
+	}
+	return item;
+}
 
-const copyable = (label: string, value: string): HSMenuItem => ({
-	title: `${label}: ${value}`,
-	tooltip: "Click to copy",
-	fn: () => {
+const copyable = (symbol: string, name: string, value: string): HSMenuItem =>
+	iconItem(symbol, name, value, "click to copy", () => {
 		hs.pasteboard.writeString(value);
-	},
-});
+	});
 
-const activityMonitorItem = (title: string, tab: number): HSMenuItem => ({
-	title,
-	tooltip: "Open Activity Monitor",
-	fn: () => {
+const activityMonitorItem = (symbol: string, name: string, title: string, tab: number): HSMenuItem =>
+	iconItem(symbol, name, title, "open Activity Monitor", () => {
 		openActivityMonitor(tab);
-	},
-});
+	});
 
-const settingsItem = (title: string, pane: string): HSMenuItem => ({
-	title,
-	tooltip: "Open System Settings",
-	fn: () => {
+const settingsItem = (symbol: string, name: string, title: string, pane: string): HSMenuItem =>
+	iconItem(symbol, name, title, "open System Settings", () => {
 		if (!hs.urlevent.openURL(`x-apple.systempreferences:${pane}`)) {
 			logger.w(`Couldn't open the ${pane} settings`);
 		}
-	},
-});
+	});
 
 function interfaceLabel(name: string, displayName?: string): string {
 	return displayName ?? (name.startsWith("utun") ? `VPN (${name})` : name);
+}
+
+function interfaceSymbol(name: string, wifi: string[]): string {
+	if (name.startsWith("utun")) {
+		return "lock.shield";
+	}
+	return wifi.includes(name) ? "wifi" : "network";
 }
 
 function deviceIPItems(): HSMenuItem[] {
 	const labels = new Map(
 		hs.network.interfaces().map((i) => [i.name, interfaceLabel(i.name, i.displayName)]),
 	);
+	const wifi = hs.wifi.interfaces();
 	return hs.network
 		.addresses()
 		.filter(({ family, address }) => family === "ipv4" && !address.startsWith("127."))
-		.map((a) => copyable(labels.get(a.interface) ?? a.interface, a.address));
+		.map((a) =>
+			copyable(interfaceSymbol(a.interface, wifi), labels.get(a.interface) ?? a.interface, a.address),
+		);
 }
 
 function cpuItems(): HSMenuItem[] {
-	const title = cpuPercent === null ? "CPU" : `CPU: ${Math.round(cpuPercent)}%`;
-	return [activityMonitorItem(title, ActivityMonitorTab.cpu)];
+	const title = cpuPercent === null ? "unavailable" : `${Math.round(cpuPercent)}%`;
+	return [activityMonitorItem("cpu", "CPU", title, ActivityMonitorTab.cpu)];
 }
 
 function gpuItems(): HSMenuItem[] {
 	const gpu = gpuPercent();
 	// The CPU tab shows GPU usage too
-	return gpu === null ? [] : [activityMonitorItem(`GPU: ${Math.round(gpu)}%`, ActivityMonitorTab.cpu)];
+	return gpu === null
+		? []
+		: [activityMonitorItem("display", "GPU", `${Math.round(gpu)}%`, ActivityMonitorTab.cpu)];
 }
 
 function memoryItems(): HSMenuItem[] {
 	const pressure = readMemoryPressure();
-	const title = pressure === null ? "Memory" : `Memory pressure: ${Math.round(pressure)}%`;
-	return [activityMonitorItem(title, ActivityMonitorTab.memory)];
+	const title = pressure === null ? "unavailable" : `${Math.round(pressure)}%`;
+	return [activityMonitorItem("memorychip", "Memory pressure", title, ActivityMonitorTab.memory)];
 }
 
 function diskItems(): HSMenuItem[] {
 	if (!disk) {
 		return [];
 	}
-	const title = `Disk: ${formatDisk(disk.available)} available of ${formatDisk(disk.total)}`;
-	return [settingsItem(title, "com.apple.settings.Storage")];
+	const title = `${formatDisk(disk.available)} available of ${formatDisk(disk.total)}`;
+	return [settingsItem("internaldrive", "Disk", title, "com.apple.settings.Storage")];
 }
 
 /** Format a duration to the nearest 10 minutes, since they're all estimates. */
@@ -427,12 +446,13 @@ function batteryItems(): HSMenuItem[] {
 	}
 	const minutes = battery.isCharging ? battery.timeToFullCharge : batteryMinutesLeft(battery.capacity);
 	const time = minutes === null ? "" : `, ${formatEstimate(minutes)} ${battery.isCharging ? "to full" : "left"}`;
-	return [settingsItem(`Battery: ${battery.percentage}%${time}`, "com.apple.Battery-Settings.extension")];
+	const title = `${battery.percentage}%${time}`;
+	return [settingsItem("battery.100percent", "Battery", title, "com.apple.Battery-Settings.extension")];
 }
 
 function menuItems(): HSMenuItem[] {
 	return [
-		publicIP ? copyable("Public", publicIP) : info("Public: unavailable"),
+		publicIP ? copyable("globe", "Public IP", publicIP) : iconItem("globe", "Public IP", "unavailable"),
 		...deviceIPItems(),
 		{ title: "-" },
 		...cpuItems(),
