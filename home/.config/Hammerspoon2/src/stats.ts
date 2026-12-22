@@ -1,0 +1,368 @@
+// System stats in the menubar, replacing iStat Menus: labelled vertical bars
+// for CPU, memory, disk and battery. Clicking shows the details, along with
+// this Mac's IP addresses.
+
+import { createLogger } from "./log";
+
+const logger = createLogger("stats");
+
+// Seconds between updates; also the period CPU usage is averaged over
+const INTERVAL_SECONDS = 5;
+
+// Disk space changes slowly, and reading it means running a script
+const DISK_INTERVAL_SECONDS = 60;
+
+// Any URL that returns the caller's IP address as plain text
+const IP_SERVICE = "https://api.ipify.org";
+const IP_INTERVAL_SECONDS = 300;
+// How long to let the network settle after it changes before looking up the IP
+const IP_SETTLE_SECONDS = 2;
+
+const ACTIVITY_MONITOR = "com.apple.ActivityMonitor";
+const ACTIVITY_MONITOR_TIMEOUT_SECONDS = 5;
+
+// Sizes in points, matched to iStat Menus
+const HEIGHT = 22;
+const LABEL_WIDTH = 9;
+const LABEL_TEXT_SIZE = 8.5;
+const LABEL_LINE_HEIGHT = 7;
+const LABEL_TOP = -1;
+const LABEL_GAP = 3;
+const BAR_WIDTH = 9;
+const BAR_HEIGHT = 18;
+const BAR_RADIUS = 3;
+const BAR_MIN_FILL = 2;
+const BAR_INSET = 2;
+const BAR_OUTLINE_ALPHA = 0.5;
+const STAT_WIDTH = LABEL_WIDTH + LABEL_GAP + BAR_WIDTH;
+const STAT_GAP = 7;
+
+interface Stat {
+	/** Three letters, drawn stacked */
+	label: string;
+	percent: number;
+}
+
+// Decimal, as macOS shows disk sizes
+const formatDisk = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
+
+function wait(seconds: number): Promise<void> {
+	return new Promise((resolve) => {
+		hs.timer.doAfter(seconds, resolve);
+	});
+}
+
+// Readings
+
+/**
+ * Roughly how hard macOS is working to fit everything in memory, as a
+ * percentage: the share that's locked in place or already compressed. This
+ * closely tracks the figure iStat Menus shows. Memory used isn't a good guide
+ * to running out, since macOS copes well with most of it being in use.
+ */
+function readMemoryPressure(): number | null {
+	const memory = hs.hostinfo.memoryUsage();
+	return memory && (100 * (memory.wired + memory.compressed)) / memory.total;
+}
+
+interface DiskSpace {
+	available: number;
+	total: number;
+}
+
+// The space macOS can make available when it's needed, which includes files it
+// can purge by itself, such as caches and local snapshots. hs.fs.volumes() only
+// has the space that's free right now, which makes the disk look much fuller
+// than it is. The sizes are returned as strings because numbers from scripts
+// are truncated to 32 bits.
+const DISK_SCRIPT = `
+	ObjC.import("Foundation");
+	const keys = ["NSURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeTotalCapacityKey"];
+	const values = ObjC.deepUnwrap($.NSURL.fileURLWithPath("/").resourceValuesForKeysError(keys, null));
+	keys.map((key) => String(values[key]));
+`;
+
+// The latest reading
+let disk: DiskSpace | null = null;
+
+async function refreshDisk(): Promise<void> {
+	const { success, result, raw } = await hs.osascript.javascript(DISK_SCRIPT);
+	const [available, total] = success && Array.isArray(result) ? result.map(Number) : [];
+	if (available >= 0 && total > 0) {
+		disk = { available, total };
+	} else {
+		logger.w(`Couldn't read the disk space: ${raw}`);
+	}
+}
+
+function readBattery() {
+	const battery = hs.power.batteryInfo();
+	return battery && battery.percentage >= 0 ? battery : null;
+}
+
+// The latest reading
+let cpuPercent: number | null = null;
+
+function readStats(cpu: HSCPUUsage): Stat[] {
+	const pressure = readMemoryPressure();
+	const battery = readBattery();
+
+	const stats: Stat[] = [{ label: "CPU", percent: cpu.active }];
+	if (pressure !== null) {
+		stats.push({ label: "MEM", percent: pressure });
+	}
+	if (disk) {
+		stats.push({ label: "SSD", percent: 100 * (1 - disk.available / disk.total) });
+	}
+	if (battery) {
+		stats.push({ label: "BAT", percent: battery.percentage });
+	}
+	return stats.map(({ label, percent }) => ({ label, percent: Math.round(percent) }));
+}
+
+// The latest public IP address, or null if it's unknown. It's looked up in the
+// background so that the menu can open immediately.
+let publicIP: string | null = null;
+let latestLookup = 0;
+
+async function refreshPublicIP(): Promise<void> {
+	const lookup = ++latestLookup;
+	let ip: string | null = null;
+	try {
+		const { status, body } = await hs.http.get(IP_SERVICE);
+		ip = status === 200 ? body.trim() : null;
+	} catch (err) {
+		logger.d(`Couldn't look up the public IP: ${err}`);
+	}
+	// Ignore the result if the network has changed or another lookup has
+	// started since
+	if (lookup === latestLookup) {
+		publicIP = ip;
+	}
+}
+
+let settleTimer: HSTimer | null = null;
+
+function onNetworkChanged(): void {
+	latestLookup++;
+	publicIP = null;
+	settleTimer?.stop();
+	settleTimer = hs.timer.doAfter(IP_SETTLE_SECONDS, refreshPublicIP);
+}
+
+// Drawing
+
+function statElements({ label, percent }: Stat, x: number): HSCanvasElement[] {
+	const letters = [...label].map(
+		(letter, i): HSCanvasElement => ({
+			type: "text",
+			text: letter,
+			textSize: LABEL_TEXT_SIZE,
+			textWeight: "medium",
+			textAlignment: "center",
+			textLineBreak: "clip",
+			// Wider than the column, so that wide letters aren't clipped
+			frame: { x: x - 2, y: LABEL_TOP + i * LABEL_LINE_HEIGHT, w: LABEL_WIDTH + 4, h: 12 },
+		}),
+	);
+
+	const barX = x + LABEL_WIDTH + LABEL_GAP;
+	const barY = (HEIGHT - BAR_HEIGHT) / 2;
+	const fullHeight = BAR_HEIGHT - 2 * BAR_INSET;
+	const fillHeight = Math.max(BAR_MIN_FILL, (fullHeight * Math.min(percent, 100)) / 100);
+
+	return [
+		...letters,
+		{
+			type: "rectangle",
+			action: "stroke",
+			strokeColor: { white: 0, alpha: BAR_OUTLINE_ALPHA },
+			strokeWidth: 1,
+			roundedRectRadii: BAR_RADIUS,
+			// Strokes are centred on the frame's edge
+			frame: { x: barX + 0.5, y: barY + 0.5, w: BAR_WIDTH - 1, h: BAR_HEIGHT - 1 },
+		},
+		{
+			type: "rectangle",
+			action: "fill",
+			fillColor: { white: 0 },
+			roundedRectRadii: Math.min(1.5, fillHeight / 2),
+			frame: {
+				x: barX + BAR_INSET,
+				y: barY + BAR_INSET + fullHeight - fillHeight,
+				w: BAR_WIDTH - 2 * BAR_INSET,
+				h: fillHeight,
+			},
+		},
+	];
+}
+
+/** Draw the stats side by side, as a template image that macOS tints to suit the menubar. */
+export function drawStats(stats: Stat[]): HSImage | null {
+	const width = stats.length * (STAT_WIDTH + STAT_GAP) - STAT_GAP;
+	// Never shown; it's only used to render the image
+	const canvas = hs.canvas.create({ x: 0, y: 0, w: width, h: HEIGHT });
+	canvas.replaceElements(stats.flatMap((stat, i) => statElements(stat, i * (STAT_WIDTH + STAT_GAP))));
+	const image = canvas.imageFromCanvas();
+	canvas.destroy();
+	if (image) {
+		image.template = true;
+	}
+	return image;
+}
+
+// Menubar item
+
+const menubar = hs.menubar.create();
+let shown = "";
+
+function show(stats: Stat[]): void {
+	const summary = stats.map(({ label, percent }) => `${label} ${percent}%`).join("  ");
+	if (summary === shown) {
+		return;
+	}
+	const image = drawStats(stats);
+	if (!image) {
+		throw new Error("Couldn't draw the stats");
+	}
+	menubar.setIcon(image);
+	menubar.setTooltip(summary);
+	shown = summary;
+}
+
+// There's no timer: measuring CPU usage takes INTERVAL_SECONDS, which paces
+// the loop and means updates can't overlap.
+async function refreshForever(): Promise<void> {
+	while (true) {
+		try {
+			const cpu = await hs.hostinfo.cpuUsage(INTERVAL_SECONDS);
+			cpuPercent = cpu.active;
+			show(readStats(cpu));
+		} catch (err) {
+			logger.e(`Couldn't update: ${err}`);
+			await wait(INTERVAL_SECONDS);
+		}
+	}
+}
+
+// Activity Monitor
+
+// The tabs' positions, since their names depend on the system language
+const ActivityMonitorTab = { cpu: 0, memory: 1 };
+
+function activityMonitorTabs(): HSAXElement[] {
+	const app = hs.application.matchingBundleID(ACTIVITY_MONITOR);
+	const windows = (app && hs.ax.applicationElement(app)?.children()) ?? [];
+	// Only search the toolbars, as the process list can be very long
+	const toolbars = windows.flatMap((w) => w.children()).filter((el) => el.role === "AXToolbar");
+	const group = toolbars.flatMap((toolbar) => hs.ax.findByRole("AXRadioGroup", toolbar))[0];
+	return group?.children() ?? [];
+}
+
+async function openActivityMonitor(tab: number): Promise<void> {
+	try {
+		await hs.application.launchOrFocus(ACTIVITY_MONITOR);
+		// Its window takes a moment to appear if it wasn't already open
+		const deadline = hs.timer.secondsSinceEpoch() + ACTIVITY_MONITOR_TIMEOUT_SECONDS;
+		while (hs.timer.secondsSinceEpoch() < deadline) {
+			if (activityMonitorTabs()[tab]?.performAction("AXPress")) {
+				return;
+			}
+			await wait(0.1);
+		}
+		logger.w("Couldn't find Activity Monitor's tabs");
+	} catch (err) {
+		logger.e(`Couldn't open Activity Monitor: ${err}`);
+	}
+}
+
+// Menu
+
+const info = (title: string): HSMenuItem => ({ title, disabled: true });
+
+const copyable = (label: string, value: string): HSMenuItem => ({
+	title: `${label}: ${value}`,
+	tooltip: "Click to copy",
+	fn: () => {
+		hs.pasteboard.writeString(value);
+	},
+});
+
+const activityMonitorItem = (title: string, tab: number): HSMenuItem => ({
+	title,
+	tooltip: "Open Activity Monitor",
+	fn: () => {
+		openActivityMonitor(tab);
+	},
+});
+
+function interfaceLabel(name: string, displayName?: string): string {
+	return displayName ?? (name.startsWith("utun") ? `VPN (${name})` : name);
+}
+
+function deviceIPItems(): HSMenuItem[] {
+	const labels = new Map(
+		hs.network.interfaces().map((i) => [i.name, interfaceLabel(i.name, i.displayName)]),
+	);
+	return hs.network
+		.addresses()
+		.filter(({ family, address }) => family === "ipv4" && !address.startsWith("127."))
+		.map((a) => copyable(labels.get(a.interface) ?? a.interface, a.address));
+}
+
+function cpuItems(): HSMenuItem[] {
+	const title = cpuPercent === null ? "CPU" : `CPU: ${Math.round(cpuPercent)}%`;
+	return [activityMonitorItem(title, ActivityMonitorTab.cpu)];
+}
+
+function memoryItems(): HSMenuItem[] {
+	const pressure = readMemoryPressure();
+	const title = pressure === null ? "Memory" : `Memory pressure: ${Math.round(pressure)}%`;
+	return [activityMonitorItem(title, ActivityMonitorTab.memory)];
+}
+
+function diskItems(): HSMenuItem[] {
+	return disk ? [info(`Disk: ${formatDisk(disk.available)} available of ${formatDisk(disk.total)}`)] : [];
+}
+
+function batteryItems(): HSMenuItem[] {
+	const battery = readBattery();
+	if (!battery) {
+		return [];
+	}
+	const details = [`${battery.percentage}%`];
+	const minutes = battery.isCharging ? battery.timeToFullCharge : battery.timeRemaining;
+	if (minutes !== null) {
+		const time = `${Math.floor(minutes / 60)}h ${Math.round(minutes % 60)}m`;
+		details.push(`${time} ${battery.isCharging ? "to full" : "left"}`);
+	}
+	if (battery.cycleCount !== null) {
+		details.push(`${battery.cycleCount} cycles`);
+	}
+	return [info(`Battery: ${details.join(", ")}`)];
+}
+
+function menuItems(): HSMenuItem[] {
+	return [
+		publicIP ? copyable("Public", publicIP) : info("Public: unavailable"),
+		...deviceIPItems(),
+		{ title: "-" },
+		...cpuItems(),
+		...memoryItems(),
+		...diskItems(),
+		...batteryItems(),
+	];
+}
+
+menubar.setMenu(menuItems);
+
+refreshDisk();
+refreshPublicIP();
+refreshForever();
+
+export const diskTimer = hs.timer.doEvery(DISK_INTERVAL_SECONDS, refreshDisk);
+export const ipTimer = hs.timer.doEvery(IP_INTERVAL_SECONDS, refreshPublicIP);
+export const networkWatcher = hs.network.configurationWatcher();
+networkWatcher.setKeys(["State:/Network/Global/IPv4"]);
+networkWatcher.setCallback(onNetworkChanged);
+networkWatcher.start();
