@@ -364,6 +364,16 @@ const activityMonitorItem = (title: string, tab: number): HSMenuItem => ({
 	},
 });
 
+const settingsItem = (title: string, pane: string): HSMenuItem => ({
+	title,
+	tooltip: "Open System Settings",
+	fn: () => {
+		if (!hs.urlevent.openURL(`x-apple.systempreferences:${pane}`)) {
+			logger.w(`Couldn't open the ${pane} settings`);
+		}
+	},
+});
+
 function interfaceLabel(name: string, displayName?: string): string {
 	return displayName ?? (name.startsWith("utun") ? `VPN (${name})` : name);
 }
@@ -396,7 +406,11 @@ function memoryItems(): HSMenuItem[] {
 }
 
 function diskItems(): HSMenuItem[] {
-	return disk ? [info(`Disk: ${formatDisk(disk.available)} available of ${formatDisk(disk.total)}`)] : [];
+	if (!disk) {
+		return [];
+	}
+	const title = `Disk: ${formatDisk(disk.available)} available of ${formatDisk(disk.total)}`;
+	return [settingsItem(title, "com.apple.settings.Storage")];
 }
 
 /** Format a duration to the nearest 10 minutes, since they're all estimates. */
@@ -413,7 +427,7 @@ function batteryItems(): HSMenuItem[] {
 	}
 	const minutes = battery.isCharging ? battery.timeToFullCharge : batteryMinutesLeft(battery.capacity);
 	const time = minutes === null ? "" : `, ${formatEstimate(minutes)} ${battery.isCharging ? "to full" : "left"}`;
-	return [info(`Battery: ${battery.percentage}%${time}`)];
+	return [settingsItem(`Battery: ${battery.percentage}%${time}`, "com.apple.Battery-Settings.extension")];
 }
 
 function menuItems(): HSMenuItem[] {
