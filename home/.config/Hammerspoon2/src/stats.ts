@@ -1,13 +1,17 @@
 // System stats in the menubar, replacing iStat Menus: labelled vertical bars
-// for CPU, memory, disk and battery. Clicking shows the details, along with
+// for CPU, GPU, memory, disk and battery. Clicking shows the details, along with
 // this Mac's IP addresses.
 
 import { createLogger } from "./log";
+import { run } from "./util";
 
 const logger = createLogger("stats");
 
 // Seconds between updates; also the period CPU usage is averaged over
 const INTERVAL_SECONDS = 5;
+
+// How many GPU readings to average, since each is only a snapshot
+const GPU_READINGS = 3;
 
 // Disk space changes slowly, and reading it means running a script
 const DISK_INTERVAL_SECONDS = 60;
@@ -58,6 +62,25 @@ function wait(seconds: number): Promise<void> {
 }
 
 // Readings
+
+// Recent readings of how busy the GPU is, as percentages, one per update
+let gpuReadings: number[] = [];
+
+// Hammerspoon has no GPU API, so this gets the graphics driver's own figure
+// from the IOKit registry. Calling IOKit from a script in Hammerspoon's script
+// helper is quicker, but leaks several MB each time.
+async function refreshGPU(): Promise<void> {
+	const { stdout } = await run("/usr/sbin/ioreg", ["-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"]);
+	const match = stdout.match(/"Device Utilization %"=(\d+)/);
+	gpuReadings = match ? [...gpuReadings, Number(match[1])].slice(-GPU_READINGS) : [];
+}
+
+function gpuPercent(): number | null {
+	if (gpuReadings.length === 0) {
+		return null;
+	}
+	return gpuReadings.reduce((sum, reading) => sum + reading, 0) / gpuReadings.length;
+}
 
 /**
  * Roughly how hard macOS is working to fit everything in memory, as a
@@ -143,10 +166,14 @@ function batteryMinutesLeft(capacity: number | null): number | null {
 }
 
 function readStats(cpu: HSCPUUsage): Stat[] {
+	const gpu = gpuPercent();
 	const pressure = readMemoryPressure();
 	const battery = readBattery();
 
 	const stats: Stat[] = [{ label: "CPU", percent: cpu.active }];
+	if (gpu !== null) {
+		stats.push({ label: "GPU", percent: gpu });
+	}
 	if (pressure !== null) {
 		stats.push({ label: "MEM", percent: pressure });
 	}
@@ -277,6 +304,7 @@ async function refreshForever(): Promise<void> {
 			const cpu = await hs.hostinfo.cpuUsage(INTERVAL_SECONDS);
 			cpuPercent = cpu.active;
 			recordBatteryDraw();
+			await refreshGPU();
 			show(readStats(cpu));
 		} catch (err) {
 			logger.e(`Couldn't update: ${err}`);
@@ -355,6 +383,12 @@ function cpuItems(): HSMenuItem[] {
 	return [activityMonitorItem(title, ActivityMonitorTab.cpu)];
 }
 
+function gpuItems(): HSMenuItem[] {
+	const gpu = gpuPercent();
+	// The CPU tab shows GPU usage too
+	return gpu === null ? [] : [activityMonitorItem(`GPU: ${Math.round(gpu)}%`, ActivityMonitorTab.cpu)];
+}
+
 function memoryItems(): HSMenuItem[] {
 	const pressure = readMemoryPressure();
 	const title = pressure === null ? "Memory" : `Memory pressure: ${Math.round(pressure)}%`;
@@ -388,6 +422,7 @@ function menuItems(): HSMenuItem[] {
 		...deviceIPItems(),
 		{ title: "-" },
 		...cpuItems(),
+		...gpuItems(),
 		...memoryItems(),
 		...diskItems(),
 		...batteryItems(),
