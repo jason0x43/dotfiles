@@ -18,6 +18,11 @@ const IP_INTERVAL_SECONDS = 300;
 // How long to let the network settle after it changes before looking up the IP
 const IP_SETTLE_SECONDS = 2;
 
+// The period the battery's draw is averaged over to estimate the time left, and
+// how much of it is needed before there's an estimate
+const DRAW_AVERAGE_SECONDS = 600;
+const DRAW_MIN_SECONDS = 120;
+
 const ACTIVITY_MONITOR = "com.apple.ActivityMonitor";
 const ACTIVITY_MONITOR_TIMEOUT_SECONDS = 5;
 
@@ -102,6 +107,32 @@ function readBattery() {
 
 // The latest reading
 let cpuPercent: number | null = null;
+
+// Recent readings of the current drawn from the battery, in mA, one per update
+let batteryDraws: number[] = [];
+
+function recordBatteryDraw(): void {
+	const battery = readBattery();
+	if (battery?.source !== "battery") {
+		batteryDraws = [];
+	} else if (battery.amperage !== null && battery.amperage < 0) {
+		batteryDraws.push(-battery.amperage);
+		batteryDraws = batteryDraws.slice(-DRAW_AVERAGE_SECONDS / INTERVAL_SECONDS);
+	}
+}
+
+/**
+ * The minutes of battery left at the recent average draw, or null if there
+ * aren't enough readings yet. macOS has its own estimate, but it can be stuck
+ * at 20 hours.
+ */
+function batteryMinutesLeft(capacity: number | null): number | null {
+	if (capacity === null || batteryDraws.length < DRAW_MIN_SECONDS / INTERVAL_SECONDS) {
+		return null;
+	}
+	const averageDraw = batteryDraws.reduce((sum, draw) => sum + draw, 0) / batteryDraws.length;
+	return (60 * capacity) / averageDraw;
+}
 
 function readStats(cpu: HSCPUUsage): Stat[] {
 	const pressure = readMemoryPressure();
@@ -237,6 +268,7 @@ async function refreshForever(): Promise<void> {
 		try {
 			const cpu = await hs.hostinfo.cpuUsage(INTERVAL_SECONDS);
 			cpuPercent = cpu.active;
+			recordBatteryDraw();
 			show(readStats(cpu));
 		} catch (err) {
 			logger.e(`Couldn't update: ${err}`);
@@ -325,21 +357,21 @@ function diskItems(): HSMenuItem[] {
 	return disk ? [info(`Disk: ${formatDisk(disk.available)} available of ${formatDisk(disk.total)}`)] : [];
 }
 
+/** Format a duration to the nearest 10 minutes, since they're all estimates. */
+function formatEstimate(minutes: number): string {
+	const rounded = Math.max(10, Math.round(minutes / 10) * 10);
+	const hours = Math.floor(rounded / 60);
+	return hours > 0 ? `about ${hours}h ${rounded % 60}m` : `about ${rounded}m`;
+}
+
 function batteryItems(): HSMenuItem[] {
 	const battery = readBattery();
 	if (!battery) {
 		return [];
 	}
-	const details = [`${battery.percentage}%`];
-	const minutes = battery.isCharging ? battery.timeToFullCharge : battery.timeRemaining;
-	if (minutes !== null) {
-		const time = `${Math.floor(minutes / 60)}h ${Math.round(minutes % 60)}m`;
-		details.push(`${time} ${battery.isCharging ? "to full" : "left"}`);
-	}
-	if (battery.cycleCount !== null) {
-		details.push(`${battery.cycleCount} cycles`);
-	}
-	return [info(`Battery: ${details.join(", ")}`)];
+	const minutes = battery.isCharging ? battery.timeToFullCharge : batteryMinutesLeft(battery.capacity);
+	const time = minutes === null ? "" : `, ${formatEstimate(minutes)} ${battery.isCharging ? "to full" : "left"}`;
+	return [info(`Battery: ${battery.percentage}%${time}`)];
 }
 
 function menuItems(): HSMenuItem[] {
