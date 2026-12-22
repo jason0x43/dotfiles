@@ -80,18 +80,26 @@ interface DiskSpace {
 // has the space that's free right now, which makes the disk look much fuller
 // than it is. The sizes are returned as strings because numbers from scripts
 // are truncated to 32 bits.
+//
+// This is AppleScript because Hammerspoon's script helper leaks several MB each
+// time it runs JavaScript.
 const DISK_SCRIPT = `
-	ObjC.import("Foundation");
-	const keys = ["NSURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeTotalCapacityKey"];
-	const values = ObjC.deepUnwrap($.NSURL.fileURLWithPath("/").resourceValuesForKeysError(keys, null));
-	keys.map((key) => String(values[key]));
+	use framework "Foundation"
+	set keys to {"NSURLVolumeAvailableCapacityForImportantUsageKey", "NSURLVolumeTotalCapacityKey"}
+	set rootURL to current application's NSURL's fileURLWithPath:"/"
+	set capacities to rootURL's resourceValuesForKeys:keys |error|:(missing value)
+	set output to {}
+	repeat with k in keys
+		set end of output to ((capacities's objectForKey:k)'s stringValue()) as text
+	end repeat
+	return output
 `;
 
 // The latest reading
 let disk: DiskSpace | null = null;
 
 async function refreshDisk(): Promise<void> {
-	const { success, result, raw } = await hs.osascript.javascript(DISK_SCRIPT);
+	const { success, result, raw } = await hs.osascript.applescript(DISK_SCRIPT);
 	const [available, total] = success && Array.isArray(result) ? result.map(Number) : [];
 	if (available >= 0 && total > 0) {
 		disk = { available, total };
