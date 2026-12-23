@@ -1,6 +1,7 @@
 // Control which applications URLs load in. This replaces v1's URLDispatcher
-// Spoon: Hammerspoon 2 registers as the default http/https handler and routes
-// each URL by the rules below.
+// Spoon: when Hammerspoon 2 is the default browser, it routes each URL by the
+// rules below. It doesn't make itself the default, since that isn't wanted on
+// every system; choose it in System Settings > Desktop & Dock where it is.
 
 import { createLogger } from "./log";
 import { settings } from "./settings";
@@ -188,12 +189,3 @@ function dispatch(fullURL: string, senderPID: number): void {
 hs.urlevent.httpCallback = (_scheme, _host, _params, fullURL, senderPID) => {
 	dispatch(fullURL, senderPID);
 };
-
-// Make Hammerspoon 2 the default browser so it receives http(s) URLs. macOS
-// asks for confirmation the first time.
-for (const scheme of ["http", "https"]) {
-	const handler = hs.urlevent.getDefaultHandler(scheme);
-	if (handler?.toLowerCase() !== hs.appinfo.bundleIdentifier.toLowerCase()) {
-		hs.urlevent.setDefaultHandler(scheme, hs.appinfo.bundleIdentifier);
-	}
-}
