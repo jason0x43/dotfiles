@@ -1,0 +1,3 @@
+[fixed_dirs]
+enabled = true                # exclude the built-in global caches
+extra   = ~/.cargo/registry
