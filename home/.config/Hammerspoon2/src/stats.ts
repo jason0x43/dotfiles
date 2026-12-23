@@ -389,7 +389,7 @@ function interfaceSymbol(name: string, wifi: string[]): string {
 	if (name.startsWith("utun")) {
 		return "lock.shield";
 	}
-	return wifi.includes(name) ? "wifi" : "network";
+	return wifi.includes(name) ? "wifi" : "cable.connector";
 }
 
 function deviceIPItems(): HSMenuItem[] {
