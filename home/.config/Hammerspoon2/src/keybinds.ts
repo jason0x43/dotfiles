@@ -7,9 +7,39 @@ function bind(
 	key: string,
 	pressed: () => void,
 	repeat: (() => void) | null = null,
-): void {
-	if (!hs.hotkey.bind(mods, key, pressed, null, repeat)) {
+): HSHotkey | null {
+	const hotkey = hs.hotkey.bind(mods, key, pressed, null, repeat);
+	if (!hotkey) {
 		console.warn(`[keybinds] Couldn't bind ${[...mods, key].join("+")}`);
+	}
+	return hotkey;
+}
+
+// Apps that show another computer's screen. The window hotkeys are disabled
+// while one is frontmost, so that the keys go to the other computer.
+const SCREEN_SHARING_APPS = ["com.apple.ScreenSharing"];
+
+const windowHotkeys: HSHotkey[] = [];
+
+/** Bind a window management hotkey, which is passed through to screen sharing apps. */
+function bindWindow(...args: Parameters<typeof bind>): void {
+	const hotkey = bind(...args);
+	if (hotkey) {
+		windowHotkeys.push(hotkey);
+	}
+}
+
+function updateWindowHotkeys(app: HSApplication | null): void {
+	const enable = !SCREEN_SHARING_APPS.includes(app?.bundleID ?? "");
+	for (const hotkey of windowHotkeys) {
+		if (hotkey.isEnabled() === enable) {
+			continue;
+		}
+		if (!enable) {
+			hotkey.disable();
+		} else if (!hotkey.enable()) {
+			console.warn(`[keybinds] Couldn't enable ${[...hotkey.mods, hotkey.key].join("+")}`);
+		}
 	}
 }
 
@@ -92,17 +122,17 @@ async function layoutDisplay(): Promise<void> {
 }
 
 // Layout the active display
-bind(["ctrl", "shift"], "space", () => {
+bindWindow(["ctrl", "shift"], "space", () => {
 	layoutDisplay().catch((err) => console.error(`[keybinds] Layout failed: ${err}`));
 });
 
 // Move the active window to the center of the display
-bind(["ctrl", "shift"], "z", () => {
+bindWindow(["ctrl", "shift"], "z", () => {
 	window.moveTo("center");
 });
 
 // Resize the active window to 70% x 80% of the display and center it
-bind(["ctrl", "shift", "alt"], "z", () => {
+bindWindow(["ctrl", "shift", "alt"], "z", () => {
 	const win = hs.window.focusedWindow();
 	const screen = win?.screen;
 	if (!win || !screen) {
@@ -114,7 +144,7 @@ bind(["ctrl", "shift", "alt"], "z", () => {
 });
 
 // Make the active window fill the display
-bind(["ctrl", "alt", "shift"], "f", () => {
+bindWindow(["ctrl", "alt", "shift"], "f", () => {
 	const win = hs.window.focusedWindow();
 	const screen = win?.screen;
 	if (win && screen) {
@@ -131,42 +161,45 @@ const offsets: Record<string, [number, number]> = {
 };
 for (const [key, [dx, dy]] of Object.entries(offsets)) {
 	const move = () => window.moveBy(dx, dy);
-	bind(["ctrl", "shift"], key, move, move);
+	bindWindow(["ctrl", "shift"], key, move, move);
 }
 
 // Fill the left side of the display with the active window
-bind(["ctrl", "alt", "shift"], "h", () => window.fill("left"));
+bindWindow(["ctrl", "alt", "shift"], "h", () => window.fill("left"));
 
 // Fill the right side of the display with the active window
-bind(["ctrl", "alt", "shift"], "l", () => window.fill("right"));
+bindWindow(["ctrl", "alt", "shift"], "l", () => window.fill("right"));
 
 // Move the focused window one space to the right
-bind(["ctrl", "shift"], "right", () => {
+bindWindow(["ctrl", "shift"], "right", () => {
 	window.moveToSpace("next");
 });
 
 // Move the focused window one space to the left
-bind(["ctrl", "shift"], "left", () => {
+bindWindow(["ctrl", "shift"], "left", () => {
 	window.moveToSpace("prev");
 });
 
 // Move the focused window one screen to the right
-bind(["ctrl", "alt", "shift"], "right", () => window.moveToScreen("east"));
+bindWindow(["ctrl", "alt", "shift"], "right", () => window.moveToScreen("east"));
 
 // Move the focused window one screen to the left
-bind(["ctrl", "alt", "shift"], "left", () => window.moveToScreen("west"));
+bindWindow(["ctrl", "alt", "shift"], "left", () => window.moveToScreen("west"));
 
 // Make the current window thinner
-bind(["ctrl", "shift"], "[", () => window.resize({ width: -INCREMENT }));
+bindWindow(["ctrl", "shift"], "[", () => window.resize({ width: -INCREMENT }));
 
 // Make the current window wider
-bind(["ctrl", "shift"], "]", () => window.resize({ width: INCREMENT }));
+bindWindow(["ctrl", "shift"], "]", () => window.resize({ width: INCREMENT }));
 
 // Make the current window shorter
-bind(["ctrl", "shift"], ";", () => window.resize({ height: -INCREMENT }));
+bindWindow(["ctrl", "shift"], ";", () => window.resize({ height: -INCREMENT }));
 
 // Make the current window taller
-bind(["ctrl", "shift"], "'", () => window.resize({ height: INCREMENT }));
+bindWindow(["ctrl", "shift"], "'", () => window.resize({ height: INCREMENT }));
+
+updateWindowHotkeys(hs.application.frontmost());
+hs.application.on("didActivate", updateWindowHotkeys);
 
 // Reload the Hammerspoon config
 bind(["ctrl", "shift"], "r", () => hs.reload());
