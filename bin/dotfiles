@@ -1193,26 +1193,58 @@ def module_atuin() -> None:
 
 @register_module("hammerspoon", os="macos")
 def module_hammerspoon() -> None:
-    """Update hammerspoon config file location"""
-    if Path("/Applications/Hammerspoon.app").exists():
-        log("Updating hammerspoon config location...")
-        desired = str(XDG_CONFIG_HOME / "hammerspoon" / "init.lua")
-        result = run_command(
-            ["defaults", "read", "org.hammerspoon.Hammerspoon", "MJConfigFile"],
-            capture_output=True,
-        )
-        current_value = result.stdout.strip() if result.returncode == 0 else ""
-        if current_value != desired:
-            run_command(
-                [
-                    "defaults",
-                    "write",
-                    "org.hammerspoon.Hammerspoon",
-                    "MJConfigFile",
-                    desired,
-                ],
-            )
-            log_sub("Updated Hammerspoon config file location")
+    """Rebuild the Hammerspoon 2 config if it's out of date"""
+    config_dir = XDG_CONFIG_HOME / "Hammerspoon2"
+    if (
+        not Path("/Applications/Hammerspoon 2.app").exists()
+        or not (config_dir / "package.json").exists()
+    ):
+        return
+
+    log("Updating Hammerspoon config...")
+    if not command_exists("npm"):
+        warn("Unable to build Hammerspoon config: npm isn't installed")
+        return
+
+    npm = ["npm", "--prefix", str(config_dir)]
+
+    # npm writes this file when it installs packages
+    installed = config_dir / "node_modules" / ".package-lock.json"
+    lockfile = config_dir / "package-lock.json"
+    install = (
+        not installed.exists() or installed.stat().st_mtime < lockfile.stat().st_mtime
+    )
+    if install:
+        log_sub("Installing packages...")
+        if run_command([*npm, "ci", "--no-audit", "--no-fund"]).returncode != 0:
+            warn("Unable to install Hammerspoon config packages")
+            return
+
+    # Links to deleted files are left behind until the next sync
+    sources = [path for path in (config_dir / "src").rglob("*.ts") if path.exists()]
+    inputs = [
+        *sources,
+        config_dir / "hammerspoon.d.ts",
+        config_dir / "tsconfig.json",
+    ]
+    outputs = [
+        config_dir / "compiled" / src.relative_to(config_dir / "src").with_suffix(".js")
+        for src in sources
+        if not src.name.endswith(".d.ts")
+    ]
+    if (
+        not install
+        and all(path.exists() for path in outputs)
+        and max(path.stat().st_mtime for path in inputs)
+        <= min(path.stat().st_mtime for path in outputs)
+    ):
+        log_sub("Config is up to date")
+        return
+
+    # Hammerspoon reloads itself when the compiled files change
+    log_sub("Building config...")
+    if run_command([*npm, "run", "--silent", "build"]).returncode != 0:
+        warn("Unable to build Hammerspoon config")
 
 
 def cmd_update(args: argparse.Namespace) -> int:
