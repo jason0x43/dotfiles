@@ -1,6 +1,6 @@
 // Menubar toggle for caffeinator's "menu" keep-awake session.
 
-import { HOME, loadIcon, shell } from "./util";
+import { HOME, loadIcon, pollWhileUnlocked, shell } from "./util";
 
 const CAFFEINATOR = `PATH="${HOME}/.bun/bin:$PATH" "${HOME}/.bun/bin/caffeinator"`;
 // Poll for caffeinate status; not the most efficient, but flexible
@@ -48,4 +48,4 @@ async function refreshMenuState(): Promise<void> {
 
 refreshMenuState();
 
-export const timer = hs.timer.doEvery(REFRESH_INTERVAL_SECONDS, refreshMenuState);
+export const timer = pollWhileUnlocked(REFRESH_INTERVAL_SECONDS, refreshMenuState);

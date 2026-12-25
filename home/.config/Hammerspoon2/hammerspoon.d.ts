@@ -5317,6 +5317,15 @@ declare class HSEventTapEvent {
      */
     readonly systemKey: {key: string, keyCode: number, isDown: boolean, isRepeat: boolean} | null;
 
+    /**
+     * The Unix process ID of the process that generated this event.
+     *
+     * Input from real hardware (keyboards, mice, trackpads) reports 0, while events posted by an
+     * application (including events made with `hs.eventtap`) report that application's PID. This
+     * lets a watcher tell physical input apart from synthetic input.
+     */
+    readonly sourcePID: number;
+
 }
 
 /**
@@ -10702,6 +10711,16 @@ declare namespace hs.power {
     const isLowPowerMode: boolean;
 
     /**
+     * Whether the screen is currently locked.
+     *
+     * This is `true` from the moment the login window takes over the screen (for example after
+     * `hs.power.lockScreen()`, or once the screensaver's password delay has passed) until the
+     * user unlocks it, and `false` otherwise. Use the `screensDidLock` and `screensDidUnlock`
+     * events to be told when this changes.
+     */
+    const isScreenLocked: boolean;
+
+    /**
      * The current thermal state of the system.
      *
      * Returns one of: `"nominal"`, `"fair"`, `"serious"`, `"critical"`.
@@ -10905,6 +10924,14 @@ declare namespace hs.screen {
     function closeMissionControl(): Promise<void>;
 
     /**
+     * Put every screen's colours back to macOS's own (its ColorSync settings), undoing all
+     * `setGamma()` changes.
+     *
+     * This also happens when the configuration is reloaded and when Hammerspoon quits.
+     */
+    function restoreGamma(): void;
+
+    /**
      * Toggles Mission Control, like pressing its key. This returns straight away; use
      * `openMissionControl()` or `closeMissionControl()` to know when it has finished.
      */
@@ -11091,6 +11118,37 @@ declare class HSScreen {
      * @returns `true` on success, `false` if the display does not support software brightness control.
      */
     setBrightness(brightness: number): boolean;
+
+    /**
+     * The colours this screen currently shows white and black as, read from its colour transfer
+     * table.
+     *
+     * Without a `setGamma()` in effect this is normally white `{red: 1, green: 1, blue: 1}` and
+     * black `{red: 0, green: 0, blue: 0}`, though a display's ColorSync profile can make it differ.
+     * Returns `null` if the display has no transfer table that can be read.
+     * @returns The current whitepoint and blackpoint, or `null`.
+     */
+    getGamma(): HSScreenGamma | null;
+
+    /**
+     * Change the colours this screen shows white and black as, by scaling its colour transfer table.
+     *
+     * Every colour on the screen is scaled between the two: setting `whitepoint` to
+     * `{red: 1, green: 0.8, blue: 0.6}` gives the whole picture a warm tint, and setting both to
+     * `{red: 0, green: 0, blue: 0}` turns the picture fully black while the display, and the Mac,
+     * stay awake. A channel that's left out keeps its default (1 for the whitepoint, 0 for the
+     * blackpoint), and values outside `0`–`1` are clamped.
+     *
+     * macOS resets displays' colours when the display configuration changes or the displays wake,
+     * so Hammerspoon applies the setting again after those. It also comes back when this display is
+     * disconnected and connected again (it's remembered by the display's `uuid`). It lasts until
+     * `hs.screen.restoreGamma()` is called, the configuration is reloaded, or Hammerspoon quits,
+     * which all put back macOS's own colours.
+     * @param whitepoint The colour to show white as
+     * @param blackpoint The colour to show black as; black if omitted
+     * @returns `true` if the display accepted the change, otherwise `false`.
+     */
+    setGamma(whitepoint: HSScreenGammaPoint, blackpoint?: HSScreenGammaPoint | null): boolean;
 
     /**
      * Adds a desktop to the end of this screen's spaces, by opening Mission Control and
@@ -11299,6 +11357,28 @@ interface HSScreenMode {
     scale: number;
     /** The refresh rate in Hz, or `0` if the display doesn't report one */
     frequency: number;
+}
+
+/**
+ * A colour, as the intensity of each channel from `0` to `1`
+ */
+interface HSScreenGammaPoint {
+    /** The red channel */
+    red: number;
+    /** The green channel */
+    green: number;
+    /** The blue channel */
+    blue: number;
+}
+
+/**
+ * The colours a screen's white and black are shown as
+ */
+interface HSScreenGamma {
+    /** The colour full-intensity input is shown as */
+    whitepoint: HSScreenGammaPoint;
+    /** The colour zero-intensity input is shown as */
+    blackpoint: HSScreenGammaPoint;
 }
 
 /**
@@ -14593,6 +14673,28 @@ declare class HSUIWindow {
     onDestroy(callback: () => void): HSUIWindow;
 
     /**
+     * Move and/or resize the window
+     *
+     * Works on borderless windows too, and needs no Accessibility permission. Can be called
+     * before or after `show()`.
+     * @remarks Elements given a percentage or `fill` in `frame()`, and those that fill by default
+     * @param rect An HSRect or a `{x, y, w, h}` dictionary for the whole window, title bar included, in the same screen coordinates as `hs.ui.window()` and `hs.screen`. Any keys left out of a dictionary keep their current value
+     * @returns Self for chaining
+     */
+    setFrame(rect: HSRect | {x?: number, y?: number, w?: number, h?: number}): HSUIWindow;
+
+    /**
+     * Get the window's frame
+     *
+     * Once the window is shown, this is where it actually is, which can differ from what was asked
+     * for: it's never smaller than its content needs, and the user may have moved or resized it.
+     * Before the first `show()`, it's the frame the window will be shown with, as long as the
+     * content fits.
+     * @returns An HSRect for the whole window, title bar included, in the same screen coordinates as `hs.ui.window()` and `hs.screen`
+     */
+    getFrame(): HSRect;
+
+    /**
      * Show or hide the window's title bar
      *
      * By default windows have a title bar. Pass `false` to create a borderless window.
@@ -14645,6 +14747,19 @@ declare class HSUIWindow {
      * @returns Self for chaining
      */
     allowResize(enable: boolean): HSUIWindow;
+
+    /**
+     * Make the first click on the window act on its content
+     *
+     * Normally a click on a web view in a window that isn't focused, or while Hammerspoon isn't
+     * the active app, only focuses the window, and a second click is needed to press a button
+     * or follow a link on the page. With this enabled, that first click focuses the window and
+     * also reaches the page, which is what a floating panel or overlay usually wants. Elements
+     * such as `.button()` already take the first click either way. Off by default.
+     * @param enable Pass `true` to make the first click reach the window's content
+     * @returns Self for chaining
+     */
+    acceptFirstClick(enable: boolean): HSUIWindow;
 
     /**
      * Set the text shown in the window's title bar
@@ -14859,7 +14974,17 @@ declare class HSUIWindow {
 
     /**
      * Set the frame (size) of an element
-     * @param dict The width and/or height, each a number of points or a percentage string like "50%"
+     *
+     * A number of points is a fixed size, which the element keeps however the window is resized;
+     * the window can't be made smaller than its fixed-size content. A percentage, like `"50%"`, is
+     * that share of the element's stack (or of the window, for the window's outermost element),
+     * and follows it as the window is resized. Along a `vstack` or `hstack`, it's a share of the
+     * space left after the stack's spacing, so percentages that add up to 100% fill it exactly. `"fill"` (or `"100%"`) takes whatever space the
+     * stack has left over, shared evenly with any other elements that fill.
+     *
+     * A dimension left out keeps the element's own size: text and buttons take the size their
+     * text needs, images their image's size, and shapes fill the space they're offered.
+     * @param dict The width and/or height, each a number of points, a percentage string like "50%", or "fill"
      * @returns Self for chaining
      */
     frame(dict: {w?: number | string, h?: number | string}): HSUIWindow;

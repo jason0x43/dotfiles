@@ -182,6 +182,20 @@ export function notify(title: string, body: string): void {
 	hs.notify.create({ title, body })?.send();
 }
 
+/**
+ * Call a function every so many seconds, except while the screen is locked,
+ * and once as soon as it's unlocked. For polling that only updates something
+ * on screen.
+ */
+export function pollWhileUnlocked(seconds: number, fn: () => void): HSTimer {
+	hs.power.on("screensDidUnlock", fn);
+	return hs.timer.doEvery(seconds, () => {
+		if (!hs.power.isScreenLocked) {
+			fn();
+		}
+	});
+}
+
 const shutdownHandlers: ((reason: "reload" | "quit") => void)[] = [];
 
 /**

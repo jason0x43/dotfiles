@@ -1,7 +1,7 @@
 // Menubar item for bcvpn, a containerized work VPN (the `bcvpn` command on
 // $PATH): shows the tunnel's state and connects or disconnects it.
 
-import { loadIcon, notify, run, runDetached } from "./util";
+import { loadIcon, notify, pollWhileUnlocked, run, runDetached } from "./util";
 import { registerVpn } from "./vpn";
 
 const REFRESH_INTERVAL_SECONDS = 10;
@@ -270,6 +270,4 @@ menubar.setMenu(buildMenu);
 updateMenubar();
 refresh();
 
-export const timer = hs.timer.doEvery(REFRESH_INTERVAL_SECONDS, () => {
-	refresh();
-});
+export const timer = pollWhileUnlocked(REFRESH_INTERVAL_SECONDS, refresh);
