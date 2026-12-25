@@ -211,7 +211,7 @@ function buildMenu(): HSMenuItem[] {
 	return items;
 }
 
-const menubar = hs.menubar.create(true);
+const menubar = hs.menubar.create(true, "jira");
 menubar.setTooltip("Jira monitor");
 menubar.setIcon(notifyIcon);
 menubar.setMenu(buildMenu);

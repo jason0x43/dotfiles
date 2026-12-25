@@ -108,7 +108,7 @@ let muted = (() => {
 	return device ? isDeviceMuted(device) : false;
 })();
 
-const menubar = hs.menubar.create();
+const menubar = hs.menubar.create(false, "mic-mute");
 menubar.setClickCallback(() => toggle());
 
 function updateMenubar(): void {

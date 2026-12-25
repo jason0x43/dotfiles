@@ -9,7 +9,7 @@ const REFRESH_INTERVAL_SECONDS = 3;
 const iconEmpty = loadIcon("pot-empty.svg", 18);
 const iconFilled = loadIcon("pot-filled.svg", 18);
 
-const menubar = hs.menubar.create();
+const menubar = hs.menubar.create(false, "caffeinate");
 menubar.setIcon(iconEmpty);
 
 let refreshing = false;

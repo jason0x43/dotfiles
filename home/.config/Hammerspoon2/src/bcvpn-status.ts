@@ -264,7 +264,7 @@ registerVpn({
 	connect,
 });
 
-const menubar = hs.menubar.create();
+const menubar = hs.menubar.create(false, "bcvpn");
 menubar.setMenu(buildMenu);
 
 updateMenubar();

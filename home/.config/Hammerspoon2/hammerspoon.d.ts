@@ -216,7 +216,7 @@ declare class HSImage {
      * @param withFallbackSymbol The name of an SF Symbol to use if no bundle image could be loaded. Defaults to questionmark.circle
      * @returns An HSImage object, or null if the app couldn't be found
      */
-    static fromAppBundle(bundleID: string, withFallbackSymbol?: string): HSImage | null;
+    static fromAppBundle(bundleID: string, withFallbackSymbol?: string | null): HSImage | null;
 
     /**
      * Get the icon for a file
@@ -3203,7 +3203,7 @@ declare namespace hs.canvas {
      *   number of points), `rotation`, `rotationPoint`, `transformation`, `strokeWidth`,
      *   `startAngle`, `endAngle`, `roundedRectRadii`, `textSize`, `imageAlpha`, `canvasAlpha`,
      *   `fillColor`, `strokeColor`, `textColor`, `fillGradientColors` (with the same number of
-     *   colors), `fillGradientAngle` and `fillGradientCenter`
+     *   colors), `fillGradientAngle`, `fillGradientCenter` and `shadow`
      * - `setTransformation()` and `clearTransformation()`
      * - the window, with `setFrame()`, `setTopLeft()`, `setSize()` and `setAlpha()`, while the
      *   canvas is showing
@@ -3694,6 +3694,10 @@ interface HSCanvasElement {
     action?: "fill" | "stroke" | "strokeAndFill" | "build" | "clip" | "skip";
     /** A blend mode for this element only, one of the names in `hs.canvas.compositeTypes` */
     compositeRule?: string;
+    /** Whether the element casts a shadow. Defaults to `false` */
+    withShadow?: boolean;
+    /** The shadow to cast when `withShadow` is `true`. A positive `offset` is right and down, in points. Defaults to `{blurRadius: 5, offset: {x: 5, y: 5}}`. If you set it, a missing `blurRadius`, `x` or `y` is `0`, and a missing `color` is black at one third opacity */
+    shadow?: {blurRadius?: number, color?: string | HSColor | HSCanvasColor, offset?: {x?: number, y?: number}};
     /** Your own value for the element, passed back to mouse callbacks */
     id?: any;
     /** Report left mouse button presses on the element to the mouse callback */
@@ -7156,6 +7160,20 @@ declare class HSWebSocket {
  * console.log("Listening on port " + server.getPort())
  * ```
  *
+ * ## Choosing who can connect
+ *
+ * A server accepts connections from other computers on your network, unless you restrict it
+ * before you start it:
+ *
+ * ```js
+ * // Only this Mac can connect
+ * const server = hs.httpserver.create()
+ *     .setPort(8080)
+ *     .setInterface("localhost")
+ *     .setCallback(handler)
+ *     .start()
+ * ```
+ *
  * ## Async callback
  *
  * ```js
@@ -7237,10 +7255,18 @@ declare class HSHTTPServer {
     setPort(port: number): HSHTTPServer;
 
     /**
-     * Set the network interface to listen on.
+     * Set the network interface to listen on. Must be called before `start()`.
      *
-     * Pass `null` to listen on all interfaces (the default). Pass `"localhost"` or `"loopback"`
-     * to restrict to the loopback interface only.
+     * The server only accepts connections that arrive on that interface:
+     * - `null` listens on all interfaces (the default), so other computers on your network can connect.
+     * - `"localhost"` or `"loopback"` only accepts connections from this Mac, made to `localhost`,
+     *   `127.0.0.1` or `::1`.
+     * - An interface name, such as `"en0"`, only accepts connections that arrive on that interface.
+     *   This doesn't include connections to `localhost`.
+     * - An IP address only accepts connections made to that address, which must be one of this Mac's.
+     *
+     * If there's no such interface, `start()` logs an error and doesn't start, rather than listening
+     * on all interfaces. `hs.network.interfaces()` lists the names.
      * @param iface Interface name or IP address string, or `null` for all interfaces.
      * @returns This server, for chaining.
      */
@@ -8384,15 +8410,25 @@ interface HSLocation {
  *     { title: "Remove from menubar", fn: () => item.hide() }
  * ])
  * ```
+ *
+ * ## Keeping an item where the user put it
+ *
+ * Give an item an autosave name, and macOS remembers where the user ⌘-dragged it to, across reloads and restarts.
+ *
+ * ```js
+ * const item = hs.menubar.create(false, "MySpoon")
+ * item.title = "Hello"
+ * ```
  */
 declare namespace hs.menubar {
     /**
      * Create a new menu bar item
      * @remarks A visible item stays in the menu bar, with its callbacks, until it's hidden or destroyed, even if you don't keep a reference to it
      * @param hidden Pass true to create the item hidden (not shown in the menu bar). Defaults to false (immediately visible).
+     * @param autosaveName A name that macOS saves the item's position under, so that it's restored after a reload or restart. Use a different name for each item, such as your Spoon's name. Without one, the position may be lost or given to another item, as macOS names items by the order they're created in
      * @returns A new HSMenuBarItem
      */
-    function create(hidden?: boolean): HSMenuBarItem;
+    function create(hidden?: boolean, autosaveName?: string | null): HSMenuBarItem;
 
 }
 

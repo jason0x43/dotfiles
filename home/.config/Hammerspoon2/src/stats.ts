@@ -279,7 +279,7 @@ export function drawStats(stats: Stat[]): HSImage | null {
 
 // Menubar item
 
-const menubar = hs.menubar.create();
+const menubar = hs.menubar.create(false, "stats");
 let shown = "";
 
 function show(stats: Stat[]): void {

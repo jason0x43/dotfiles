@@ -146,7 +146,7 @@ function buildMenu(statuses: PiSession[]): HSMenuItem[] {
 	return items;
 }
 
-const menubar = hs.menubar.create(true);
+const menubar = hs.menubar.create(true, "pi");
 menubar.setTooltip("pi session status");
 
 /** Refresh the menubar item and menu */

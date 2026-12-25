@@ -408,7 +408,7 @@ function buildMenu(): HSMenuItem[] {
 	return items;
 }
 
-const menu = hs.menubar.create();
+const menu = hs.menubar.create(false, "battery");
 refreshMenuIcon();
 menu.setTooltip("Home Assistant battery sensors");
 menu.setMenu(buildMenu);
