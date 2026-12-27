@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+spinner() {
+    local frames=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+    while true; do
+        for frame in "${frames[@]}"; do
+            printf '\r%s' "$frame" >&2
+            sleep 0.08
+        done
+    done
+}
+
+if [[ -t 2 ]]; then
+    spinner &
+    spinner_pid=$!
+
+    cleanup() {
+        kill "$spinner_pid" 2>/dev/null || true
+        wait "$spinner_pid" 2>/dev/null || true
+        printf '\r\033[K' >&2
+    }
+
+    trap cleanup EXIT
+fi
+
+api_key=$(op read "$ASK_AI_KEY")
+
+jq -n \
+    --arg query "$*" \
+    --arg os "$(uname -s)" \
+    '{
+        model: "gpt-6.1-terra",
+        reasoning: {effort: "none"},
+        instructions: ("Generate a shell command for " + $os +
+            ". Return only the command, without Markdown."),
+        input: $query,
+        store: false
+    }' |
+    curl -fsS https://api.openai.com/v1/responses \
+        -H "Authorization: Bearer $api_key" \
+        -H "Content-Type: application/json" \
+        -d @- |
+    jq -er '.output[].content[]? | select(.type == "output_text").text'

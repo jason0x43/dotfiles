@@ -72,3 +72,35 @@ fi
 # --------------------------------------------------------------------------
 # 4-space tabs
 [[ -t 1 ]] && tabs -4
+
+# ask-ai
+_ask_ai() {
+    if [[ -n $BUFFER || ${_asking_ai:-0} == 1 ]]; then
+        zle self-insert
+        return
+    fi
+
+    local _asking_ai=1 request result
+
+    if () {
+        local PROMPT='Ask AI: '
+        local RPROMPT=''
+        zle reset-prompt
+        zle recursive-edit
+    }; then
+        request=$BUFFER
+    fi
+
+    BUFFER=''
+
+    if [[ -n $request ]]; then
+        zle -I
+        result=$(ask-ai "$request") && BUFFER="$result"
+        CURSOR=${#BUFFER}
+    fi
+
+    zle reset-prompt
+}
+
+zle -N ask-ai _ask_ai
+bindkey -M viins '?' ask-ai
