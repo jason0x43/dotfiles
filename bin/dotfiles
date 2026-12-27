@@ -973,7 +973,6 @@ def module_brew() -> None:
         "ripgrep",
         "zoxide",
         "mise",
-        "lazygit",
         "neovim",
         "zsh-patina",
     }
@@ -1001,6 +1000,20 @@ def module_brew() -> None:
             "HOMEBREW_NO_INSTALL_UPGRADE": "true",
         },
     )
+
+
+@register_module("lazygit")
+def module_lazygit() -> None:
+    if command_exists("lazygit"):
+        return
+
+    log("Installing lazygit...")
+    result = run_command(
+        "set -o pipefail; curl -fsSL https://raw.githubusercontent.com/jesseduffield/lazygit/HEAD/install.sh | sh",
+        shell=True,
+    )
+    if result.returncode != 0:
+        warn("Unable to install lazygit")
 
 
 @register_module("uv")
