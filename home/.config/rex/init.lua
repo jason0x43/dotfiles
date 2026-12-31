@@ -80,3 +80,92 @@ nav("ctrl+h", "left")
 nav("ctrl+j", "down")
 nav("ctrl+k", "up")
 nav("ctrl+l", "right")
+
+--------------------------------------------
+-- Enable ssh agent forwarding for a session
+--------------------------------------------
+
+local HOME = os.getenv("HOME")
+
+-- Rex Server's PATH may not include its own CLI.
+local REX = HOME .. "/Library/Application Support/com.superlogical.rex/RexServer"
+  .. "/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
+-- The agent Rex Server inherited. For 1Password, Secretive, etc., use that
+-- socket's full path.
+local AGENT = HOME .. '/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock'
+
+-- Build `rex [-S server] forward <subcommand> -s <session> ...`
+local function forward_cmd(ctx, subcommand, ...)
+  local argv = { REX }
+  if ctx.server then
+    table.insert(argv, "-S")
+    table.insert(argv, ctx.server)
+  end
+  for _, arg in ipairs({ "forward", subcommand, "-s", ctx.session_id, ... }) do
+    table.insert(argv, arg)
+  end
+  return argv
+end
+
+local function run(argv)
+  local r, err = rex.exec(argv, { timeout = 10 })
+  if not r then error(err, 0) end
+  if not r.ok then error(r.stderr, 0) end
+  return r.stdout
+end
+
+local function notify(message)
+  rex.exec({
+    "/usr/bin/osascript",
+    "-e", "on run argv",
+    "-e", 'display notification (item 1 of argv) with title "Rex SSH Agent"',
+    "-e", "end run",
+    "--", message,
+  }, { timeout = 5 })
+end
+
+-- Show an action's result or error, since Rex actions are otherwise silent.
+local function notifying(fn)
+  return function(ctx)
+    local ok, message = pcall(fn, ctx)
+    notify(tostring(message))
+    if not ok then error(message, 0) end
+  end
+end
+
+rex.action{
+  name  = "forward_ssh_agent",
+  title = "Forward SSH Agent to This Session",
+  run   = notifying(function(ctx)
+    if not ctx.server then error("Not a remote session", 0) end
+    if not AGENT then error("No SSH agent socket configured", 0) end
+
+    -- Detached, because Rex kills an action's commands when it returns.
+    local h, err = rex.exec.start(
+      forward_cmd(ctx, "ssh-agent", "--agent", AGENT), { detach = true })
+    if not h then error(err, 0) end
+
+    -- An exit this early means the forward failed.
+    local exited = h:wait(2)
+    if exited then error("Forward failed: " .. exited.stderr, 0) end
+    return "Forwarding to " .. ctx.server
+  end),
+}
+
+rex.action{
+  name  = "stop_ssh_agent",
+  title = "Stop SSH Agent Forward",
+  run   = notifying(function(ctx)
+    local listing = rex.json.decode(run(forward_cmd(ctx, "ls", "--json")))
+    local ids = {}
+    for _, f in ipairs(listing.forwards or {}) do
+      if f.connect == AGENT then table.insert(ids, f.block_id) end
+    end
+    if #ids == 0 then return "Nothing to stop" end
+    run(forward_cmd(ctx, "close", unpack(ids)))
+    return "Stopped forwarding"
+  end),
+}
+
+rex.bind("shift+cmd+a", "forward_ssh_agent")
