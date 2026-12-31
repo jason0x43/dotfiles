@@ -1149,23 +1149,36 @@ def module_rust() -> None:
 
 @register_module("launchd", os="macos")
 def module_launchd() -> None:
-    log("Linking and bootstrapping launchd scripts...")
+    """Load the jobs in launchd/, except for ones ignored on this machine"""
+    log("Updating launchd jobs...")
+    domain = f"gui/{os.getuid()}"
+    launchd_dir = DOTFILES / "launchd"
     launch_agents = HOME / "Library" / "LaunchAgents"
     launch_agents.mkdir(parents=True, exist_ok=True)
 
-    launchd_dir = DOTFILES / "launchd"
-    if not launchd_dir.exists():
-        return
+    sync_excludes()
+    targets = [launch_agents / job.name for job in sorted(launchd_dir.glob("*.plist"))]
+    ignored = ignored_paths([t.relative_to(HOME).as_posix() for t in targets])
+    enabled = [t for t in targets if t.relative_to(HOME).as_posix() not in ignored]
 
-    for source in sorted(launchd_dir.iterdir()):
-        target = launch_agents / source.name
+    # Unload jobs that are now ignored or were removed from the repo. Each job's
+    # label is its file name without the extension.
+    for target in sorted(launch_agents.glob("*.plist")):
+        if (
+            target.is_symlink()
+            and link_dest(target).parent == launchd_dir
+            and target not in enabled
+        ):
+            run_command(["launchctl", "bootout", f"{domain}/{target.stem}"])
+            target.unlink()
+            log_sub(f"Removed {target.name}")
+
+    for target in enabled:
         if target.is_symlink():
             continue
-        link(source, target)
-        run_command(
-            ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(target)],
-        )
-        log_sub(f"Bootstrapped {source.name}")
+        link(launchd_dir / target.name, target)
+        run_command(["launchctl", "bootstrap", domain, str(target)])
+        log_sub(f"Bootstrapped {target.name}")
 
 
 @register_module("codex")

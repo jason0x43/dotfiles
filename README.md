@@ -88,3 +88,11 @@ local version, and `dotfiles sync -f` keeps the repo's.
 tools and plugins (`dotfiles update --list` shows the modules). Its `launchd`
 module installs the macOS LaunchAgents in `launchd/`. On a new machine, run
 `dotfiles sync && dotfiles update`.
+
+To turn a LaunchAgent off on one machine, ignore it there and update:
+
+    dotfiles ignore ~/Library/LaunchAgents/local.colima.plist
+    dotfiles update launchd
+
+The update also unloads the job if it's already running. To turn it back on,
+remove its line from `~/.config/dotfiles/ignore` and update again.
