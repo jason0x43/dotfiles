@@ -361,9 +361,7 @@ shells = "all"
 [ui]
 
 [ai]
-enabled = true
-endpoint = "http://127.0.0.1:62321"
-endpoint_protocol = "oss"
+enabled = false
 ## Columns to display in the interactive search, from left to right.
 ## The selection indicator (" > ") is always shown first implicitly.
 ##
