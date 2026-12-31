@@ -79,7 +79,7 @@ BEGIN {
 
 [directory]
 style = "blue"
-read_only = " "
+read_only = " "
 
 [fill]
 symbol = " "
