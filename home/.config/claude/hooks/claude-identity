@@ -59,8 +59,8 @@ agent=$HOME/.ssh/apple-agent.sock
 [ -S "$agent" ] || skip "$@"
 
 p=$(basename "${CLAUDE_CONFIG_DIR:-claude}" | tr . _)
-sign=$HOME/.ssh/claude_signing.pub
-ssh=$HOME/.ssh/${p}_ssh.pub
+sign=$HOME/.ssh/${p}.pub
+ssh=$HOME/.ssh/${p}.pub
 
 emit() {
 	case $mode in
